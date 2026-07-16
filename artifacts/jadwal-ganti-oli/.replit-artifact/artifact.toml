@@ -1,0 +1,27 @@
+kind = "web"
+previewPath = "/"
+title = "Jadwal Ganti Oli"
+version = "1.0.0"
+id = "artifacts/jadwal-ganti-oli"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22993
+
+[services.development]
+run = "pnpm --filter @workspace/jadwal-ganti-oli run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/jadwal-ganti-oli", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/jadwal-ganti-oli/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22993"
+BASE_PATH = "/"
