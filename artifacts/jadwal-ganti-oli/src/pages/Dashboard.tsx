@@ -4,13 +4,24 @@ import { useVehicles } from '../hooks/useVehicles';
 import { useServiceSchedules } from '../hooks/useServiceSchedules';
 import { useTrips } from '../hooks/useTrips';
 import { Link } from 'wouter';
-import { Plus, Navigation, ChevronRight, Activity } from 'lucide-react';
+import { Plus, Navigation, ChevronRight, Activity, Droplets, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { VehicleCard } from '../components/VehicleCard';
 import { formatKm, formatDate, cn } from '../lib/utils';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useGPS } from '../hooks/useGPS';
 import { EmptyState } from '../components/EmptyState';
 import { subDays, format } from 'date-fns';
+import type { ServiceType } from '../lib/storage';
+
+// ─── Oil service config ───────────────────────────────────────────────────────
+
+const OIL_TYPES: { type: ServiceType; label: string; color: string; dotColor: string }[] = [
+  { type: 'engine_oil',      label: 'Oli Mesin',    color: 'text-amber-400',  dotColor: 'bg-amber-400'  },
+  { type: 'differential_oil', label: 'Oli Gardan',   color: 'text-sky-400',    dotColor: 'bg-sky-400'    },
+  { type: 'transmission_oil', label: 'Oli Transmisi', color: 'text-violet-400', dotColor: 'bg-violet-400' },
+];
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
   const { vehicles, activeVehicle } = useVehicles();
@@ -23,43 +34,79 @@ export default function Dashboard() {
     const d = subDays(new Date(), 6 - i);
     const dateStr = format(d, 'yyyy-MM-dd');
     const trip = trips.find(t => t.date === dateStr);
-    return {
-      day: format(d, 'EE'),
-      fullDate: dateStr,
-      km: trip ? trip.distance : 0
-    };
+    return { day: format(d, 'EE'), km: trip ? trip.distance : 0 };
   });
 
   const todayTrip = trips.find(t => t.date === new Date().toISOString().split('T')[0]);
-  const todayKm = todayTrip ? todayTrip.distance : 0;
+  const todayKm = (todayTrip?.distance ?? 0) + (isTracking ? sessionDistance : 0);
 
   if (vehicles.length === 0) {
     return (
       <Layout>
-        <EmptyState 
+        <EmptyState
           icon={Activity}
           title="Belum Ada Kendaraan"
           description="Tambahkan kendaraan pertama Anda untuk mulai memantau jadwal servis."
-          action={<Link href="/vehicles/new" className="bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-semibold inline-flex items-center gap-2"><Plus size={18}/> Tambah Kendaraan</Link>}
+          action={
+            <Link href="/vehicles/new" className="bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-semibold inline-flex items-center gap-2">
+              <Plus size={18} /> Tambah Kendaraan
+            </Link>
+          }
         />
       </Layout>
     );
   }
 
-  // Quick summary of schedules
-  const urgentSchedules = schedules.filter(s => {
-    const odoDiff = (s.lastServiceOdometer + s.intervalKm) - (activeVehicle?.currentOdometer || 0);
+  // ── Oil service summary ────────────────────────────────────────────────────
+
+  type OilStatus = {
+    type: ServiceType;
+    label: string;
+    color: string;
+    dotColor: string;
+    intervalKm: number;
+    lastOdo: number;
+    target: number;
+    remaining: number;
+    pct: number;
+    isDue: boolean;
+  };
+
+  const currentOdo = activeVehicle?.currentOdometer ?? 0;
+
+  const oilStatuses: OilStatus[] = OIL_TYPES.map(({ type, label, color, dotColor }) => {
+    const sched = schedules.find(s => s.serviceType === type && s.isActive);
+    const intervalKm = sched?.intervalKm ?? 0;
+    const lastOdo = sched?.lastServiceOdometer ?? 0;
+    const target = lastOdo + intervalKm;
+    const remaining = target - currentOdo;
+    const pct = intervalKm > 0
+      ? Math.min(100, Math.max(0, ((currentOdo - lastOdo) / intervalKm) * 100))
+      : 0;
+    return { type, label, color, dotColor, intervalKm, lastOdo, target, remaining, pct, isDue: remaining <= 0 };
+  }).filter(s => s.intervalKm > 0); // only show if schedule exists
+
+  const dueServices = oilStatuses.filter(s => s.isDue);
+  const urgentServices = oilStatuses.filter(s => !s.isDue && s.remaining <= 500);
+
+  // Also count other urgent schedules (non-oil)
+  const otherUrgent = schedules.filter(s => {
+    if (['engine_oil', 'differential_oil', 'transmission_oil'].includes(s.serviceType)) return false;
+    const odoDiff = (s.lastServiceOdometer + s.intervalKm) - currentOdo;
     return s.isActive && odoDiff <= 500;
   });
 
   return (
     <Layout>
-      <div className="p-4 space-y-6 pb-24">
-        
+      <div className="p-4 space-y-5 pb-28">
+
+        {/* ── Active Vehicle Card ──────────────────────────────────── */}
         <section>
           <div className="flex justify-between items-center mb-3">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Kendaraan Aktif</h2>
-            <Link href="/vehicles" className="text-xs text-primary font-medium hover:underline flex items-center">Ganti <ChevronRight size={14}/></Link>
+            <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Kendaraan Aktif</h2>
+            <Link href="/vehicles" className="text-xs text-primary font-medium hover:underline flex items-center gap-0.5">
+              Ganti <ChevronRight size={13} />
+            </Link>
           </div>
           {activeVehicle && (
             <Link href={`/vehicles/${activeVehicle.id}`}>
@@ -68,37 +115,138 @@ export default function Dashboard() {
           )}
         </section>
 
-        {urgentSchedules.length > 0 && (
-          <section className="bg-destructive/10 border border-destructive/20 rounded-xl p-4">
-            <h3 className="font-bold text-destructive flex items-center gap-2 mb-2">
-              <Activity size={18} /> Perhatian!
-            </h3>
-            <p className="text-sm text-foreground mb-3">Ada {urgentSchedules.length} servis yang harus segera dilakukan.</p>
-            <Link href={`/vehicles/${activeVehicle?.id}`} className="text-sm bg-destructive text-destructive-foreground px-4 py-2 rounded-lg font-medium inline-block">Lihat Detail</Link>
+        {/* ── "Saatnya Ganti Oli" Alert ────────────────────────────── */}
+        {dueServices.length > 0 && (
+          <section className="bg-destructive/10 border border-destructive/30 rounded-xl p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <AlertCircle size={18} className="text-destructive flex-shrink-0" />
+              <h3 className="font-bold text-destructive text-sm">Saatnya Ganti Oli!</h3>
+            </div>
+            <div className="space-y-1.5 mb-3">
+              {dueServices.map(s => (
+                <div key={s.type} className="flex items-center gap-2 text-sm text-foreground">
+                  <span className={cn('w-2 h-2 rounded-full flex-shrink-0', s.dotColor)} />
+                  <span className="font-medium">{s.label}</span>
+                  <span className="text-muted-foreground text-xs ml-auto">
+                    terlampaui {formatKm(Math.abs(s.remaining))}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <Link
+              href={`/vehicles/${activeVehicle?.id}/edit`}
+              className="text-xs bg-destructive text-destructive-foreground px-4 py-2 rounded-lg font-semibold inline-flex items-center gap-1.5"
+            >
+              <Droplets size={13} /> Perbarui Servis
+            </Link>
           </section>
         )}
 
+        {/* ── Upcoming warnings (≤ 500 km) ────────────────────────── */}
+        {urgentServices.length > 0 && dueServices.length === 0 && (
+          <section className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <AlertCircle size={16} className="text-amber-400 flex-shrink-0" />
+              <h3 className="font-semibold text-amber-400 text-sm">Servis Segera</h3>
+            </div>
+            <div className="space-y-1.5">
+              {urgentServices.map(s => (
+                <div key={s.type} className="flex items-center gap-2 text-sm">
+                  <span className={cn('w-2 h-2 rounded-full flex-shrink-0', s.dotColor)} />
+                  <span className="font-medium text-foreground">{s.label}</span>
+                  <span className="text-amber-400 text-xs ml-auto font-semibold">
+                    sisa {formatKm(s.remaining)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── Oil Service Status Cards ─────────────────────────────── */}
+        {oilStatuses.length > 0 && (
+          <section>
+            <div className="flex justify-between items-center mb-3">
+              <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Kondisi Oli</h2>
+              <Link href={`/vehicles/${activeVehicle?.id}/edit`} className="text-xs text-primary font-medium hover:underline flex items-center gap-0.5">
+                Edit Target <ChevronRight size={13} />
+              </Link>
+            </div>
+            <div className="space-y-2.5">
+              {oilStatuses.map(s => (
+                <div
+                  key={s.type}
+                  className={cn(
+                    'bg-card border rounded-xl p-4',
+                    s.isDue ? 'border-destructive/50' : s.pct >= 75 ? 'border-amber-500/40' : 'border-border'
+                  )}
+                >
+                  <div className="flex items-center justify-between mb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Droplets size={15} className={s.color} />
+                      <span className="font-semibold text-sm">{s.label}</span>
+                    </div>
+                    {s.isDue ? (
+                      <span className="text-[10px] bg-destructive/20 text-destructive font-bold px-2 py-0.5 rounded-full border border-destructive/40">
+                        GANTI SEKARANG
+                      </span>
+                    ) : s.remaining <= 500 ? (
+                      <span className="text-[10px] bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded-full border border-amber-500/40">
+                        SEGERA
+                      </span>
+                    ) : (
+                      <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-medium px-2 py-0.5 rounded-full border border-emerald-500/30">
+                        OK
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Progress bar */}
+                  <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-2">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all',
+                        s.pct >= 100 ? 'bg-destructive' : s.pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+                      )}
+                      style={{ width: `${s.pct}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>
+                      {s.isDue
+                        ? <span className="text-destructive font-medium">Terlampaui {formatKm(Math.abs(s.remaining))}</span>
+                        : <span>Sisa <span className="font-semibold text-foreground">{formatKm(s.remaining)}</span></span>}
+                    </span>
+                    <span>Target: {formatKm(s.target)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── 7-Day Usage Chart ────────────────────────────────────── */}
         <section className="bg-card border rounded-xl p-4 shadow-sm">
           <div className="flex justify-between items-center mb-4">
-            <h2 className="font-semibold text-foreground">Penggunaan 7 Hari Terakhir</h2>
+            <h2 className="font-semibold text-foreground text-sm">Penggunaan 7 Hari Terakhir</h2>
             <div className="text-right">
               <div className="text-xs text-muted-foreground">Hari Ini</div>
-              <div className="font-bold text-primary">{formatKm(todayKm + sessionDistance)}</div>
+              <div className="font-bold text-primary text-sm">{formatKm(todayKm)}</div>
             </div>
           </div>
-          
-          <div className="h-40 w-full mt-2">
+          <div className="h-36 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData} margin={{ top: 5, right: 0, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorKm" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0}/>
+                    <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} dy={10} />
                 <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
-                <Tooltip 
+                <Tooltip
                   contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
                   itemStyle={{ color: 'hsl(var(--foreground))' }}
                   labelStyle={{ color: 'hsl(var(--muted-foreground))', marginBottom: '4px' }}
@@ -109,17 +257,35 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {/* Floating GPS Button */}
-        <button
-          onClick={toggleTracking}
-          className={cn(
-            "fixed bottom-24 right-4 p-4 rounded-full shadow-lg flex items-center justify-center z-40 transition-all duration-300",
-            isTracking ? "bg-destructive text-white animate-pulse shadow-destructive/40" : "bg-primary text-white shadow-primary/40 hover:scale-105"
-          )}
-        >
-          <Navigation size={24} fill={isTracking ? "currentColor" : "none"} />
-        </button>
+        {/* ── Other urgent alerts ───────────────────────────────────── */}
+        {otherUrgent.length > 0 && (
+          <section className="bg-destructive/10 border border-destructive/20 rounded-xl p-4">
+            <h3 className="font-bold text-destructive flex items-center gap-2 mb-2 text-sm">
+              <Activity size={16} /> Perhatian!
+            </h3>
+            <p className="text-sm text-foreground mb-3">
+              Ada {otherUrgent.length} servis lain yang harus segera dilakukan.
+            </p>
+            <Link href={`/vehicles/${activeVehicle?.id}`} className="text-sm bg-destructive text-destructive-foreground px-4 py-2 rounded-lg font-medium inline-block">
+              Lihat Detail
+            </Link>
+          </section>
+        )}
+
       </div>
+
+      {/* ── Floating GPS Button ──────────────────────────────────────── */}
+      <button
+        onClick={toggleTracking}
+        className={cn(
+          "fixed bottom-24 right-4 p-4 rounded-full shadow-lg flex items-center justify-center z-40 transition-all duration-300",
+          isTracking
+            ? "bg-destructive text-white animate-pulse shadow-destructive/40"
+            : "bg-primary text-white shadow-primary/40 hover:scale-105"
+        )}
+      >
+        <Navigation size={24} fill={isTracking ? "currentColor" : "none"} />
+      </button>
     </Layout>
   );
 }
