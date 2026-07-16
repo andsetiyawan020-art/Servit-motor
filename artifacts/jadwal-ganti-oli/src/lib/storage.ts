@@ -72,6 +72,8 @@ export interface AppSettings {
   urgentThresholdKm: number;
   warningThresholdKm: number;
   urgentThresholdDays: number;
+  /** Android Foreground Service background GPS tracking */
+  backgroundTrackingEnabled: boolean;
 }
 
 // Storage keys
@@ -92,6 +94,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   urgentThresholdKm: 500,
   warningThresholdKm: 1000,
   urgentThresholdDays: 7,
+  backgroundTrackingEnabled: true,
 };
 
 // Types helpers

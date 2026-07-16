@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   gps,
   checkLocationPermission,
@@ -9,6 +9,7 @@ import {
   GPSTrackingStatus,
   GPSUpdateInfo,
 } from '../lib/gps';
+import { useSettings } from './useSettings';
 
 export type GPSPermissionFlow =
   | 'idle'
@@ -19,16 +20,18 @@ export type GPSPermissionFlow =
   | 'error';
 
 export function useGPS(vehicleId: string | null) {
+  const { settings } = useSettings();
+
   const [isTracking, setIsTracking] = useState(gps.isTracking());
   const [permissionState, setPermissionState] = useState<LocationPermissionState>('undetermined');
   const [flow, setFlow] = useState<GPSPermissionFlow>('idle');
 
   // Live GPS data
   const [trackingStatus, setTrackingStatus] = useState<GPSTrackingStatus>('inactive');
-  const [currentSpeed, setCurrentSpeed] = useState(0);       // km/h
-  const [sessionDistance, setSessionDistance] = useState(0); // km this session
-  const [todayDistance, setTodayDistance] = useState(0);     // km today
-  const [totalOdo, setTotalOdo] = useState(0);               // vehicle odometer
+  const [currentSpeed, setCurrentSpeed] = useState(0);
+  const [sessionDistance, setSessionDistance] = useState(0);
+  const [todayDistance, setTodayDistance] = useState(0);
+  const [totalOdo, setTotalOdo] = useState(0);
   const [debugInfo, setDebugInfo] = useState<GPSUpdateInfo | null>(null);
 
   // ── Permission ──────────────────────────────────────────────────────────────
@@ -39,19 +42,15 @@ export function useGPS(vehicleId: string | null) {
     return state;
   }, []);
 
-  useEffect(() => {
-    refreshPermission();
-  }, [refreshPermission]);
+  useEffect(() => { refreshPermission(); }, [refreshPermission]);
 
-  // Sync isTracking from module state
+  // Sync isTracking from module state every second
   useEffect(() => {
-    const interval = setInterval(() => {
-      setIsTracking(gps.isTracking());
-    }, 1000);
+    const interval = setInterval(() => setIsTracking(gps.isTracking()), 1000);
     return () => clearInterval(interval);
   }, []);
 
-  // Re-check permission after returning from Settings
+  // Re-check permission when app returns from Settings
   useEffect(() => {
     const handleVisibilityChange = async () => {
       if (document.visibilityState === 'visible') {
@@ -75,21 +74,13 @@ export function useGPS(vehicleId: string | null) {
     setTodayDistance(info.todayDistance);
     setTotalOdo(info.totalOdo);
 
-    // Map info.status → GPSTrackingStatus for the UI
     switch (info.status) {
-      case 'moving':
-        setTrackingStatus('moving');
-        break;
-      case 'stopped':
-        setTrackingStatus('stopped');
-        break;
+      case 'moving':   setTrackingStatus('moving'); break;
+      case 'stopped':  setTrackingStatus('stopped'); break;
       case 'waiting':
       case 'accuracy_ignored':
-        setTrackingStatus('waiting');
-        break;
-      case 'jump_ignored':
-        // Keep previous tracking status; just update debug info
-        break;
+        setTrackingStatus('waiting'); break;
+      // jump_ignored: keep previous status
     }
   }, []);
 
@@ -112,10 +103,7 @@ export function useGPS(vehicleId: string | null) {
       return;
     }
 
-    if (currentPerm === 'denied') {
-      setFlow('denied');
-      return;
-    }
+    if (currentPerm === 'denied') { setFlow('denied'); return; }
 
     // Undetermined — request
     setFlow('requesting');
@@ -140,20 +128,17 @@ export function useGPS(vehicleId: string | null) {
       return;
     }
 
-    // needs_settings: foreground granted on Android, prompt background guide
+    // needs_settings: foreground granted, show background guide
     if (result.status === 'needs_settings') {
       setPermissionState('foreground');
       setFlow('show_background_guide');
       const ok = await gps.startTracking(vehicleId, handleUpdate);
-      if (ok) {
-        setIsTracking(true);
-        setTrackingStatus('waiting');
-      }
+      if (ok) { setIsTracking(true); setTrackingStatus('waiting'); }
     }
   }, [vehicleId, refreshPermission, handleUpdate]);
 
-  const stopTracking = useCallback(() => {
-    gps.stopTracking();
+  const stopTracking = useCallback(async () => {
+    await gps.stopTracking();
     setIsTracking(false);
     setTrackingStatus('inactive');
     setCurrentSpeed(0);
@@ -163,11 +148,8 @@ export function useGPS(vehicleId: string | null) {
   }, []);
 
   const toggleTracking = useCallback(async () => {
-    if (isTracking) {
-      stopTracking();
-    } else {
-      await startTracking();
-    }
+    if (isTracking) await stopTracking();
+    else await startTracking();
   }, [isTracking, startTracking, stopTracking]);
 
   const confirmBackgroundPermission = useCallback(async () => {
@@ -178,10 +160,7 @@ export function useGPS(vehicleId: string | null) {
     setFlow('tracking');
     if (!isTracking && vehicleId) {
       const ok = await gps.startTracking(vehicleId, handleUpdate);
-      if (ok) {
-        setIsTracking(true);
-        setTrackingStatus('waiting');
-      }
+      if (ok) { setIsTracking(true); setTrackingStatus('waiting'); }
     }
   }, [isTracking, vehicleId, handleUpdate]);
 
@@ -189,14 +168,13 @@ export function useGPS(vehicleId: string | null) {
     isTracking,
     permissionState,
     flow,
-    // Live data
     trackingStatus,
     currentSpeed,
     sessionDistance,
     todayDistance,
     totalOdo,
     debugInfo,
-    // Actions
+    backgroundTrackingEnabled: settings.backgroundTrackingEnabled,
     toggleTracking,
     startTracking,
     stopTracking,

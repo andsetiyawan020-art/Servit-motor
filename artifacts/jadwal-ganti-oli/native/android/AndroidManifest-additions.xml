@@ -1,0 +1,48 @@
+<!--
+  ============================================================
+  AndroidManifest.xml additions for BackgroundGps Foreground Service
+  
+  Add ALL <uses-permission> entries BEFORE the <application> tag.
+  Add the <service> entry INSIDE the <application> tag.
+  File: android/app/src/main/AndroidManifest.xml
+  ============================================================
+-->
+
+<!-- ── Permissions (add before <application>) ──────────────── -->
+
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+<!-- Android 10+ (API 29): required for background location access -->
+<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+<!-- Required to start a Foreground Service -->
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+<!-- Android 14+ (API 34): required for location-type Foreground Service -->
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+<!-- Android 13+ (API 33): show tracking notification -->
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+<!-- Keep device partially awake for GPS processing -->
+<uses-permission android:name="android.permission.WAKE_LOCK" />
+
+<!-- Restart service on device boot (optional) -->
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+
+<!-- ── Service declaration (add inside <application>) ──────── -->
+
+<service
+    android:name=".BackgroundGpsService"
+    android:enabled="true"
+    android:exported="false"
+    android:foregroundServiceType="location" />
+
+<!--
+  IMPORTANT: android:foregroundServiceType="location" is required on Android 10+
+  for the Foreground Service to access location in the background.
+  
+  On Android 14+, the FOREGROUND_SERVICE_LOCATION permission is also needed (declared above).
+-->
