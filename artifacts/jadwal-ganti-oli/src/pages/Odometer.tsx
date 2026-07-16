@@ -1,16 +1,41 @@
 import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Layout } from '../components/Layout';
 import { useVehicles } from '../hooks/useVehicles';
 import { useGPS } from '../hooks/useGPS';
 import { storage } from '../lib/storage';
-import { Navigation, Disc, History, Edit3 } from 'lucide-react';
+import {
+  Navigation,
+  Disc,
+  Edit3,
+  MapPin,
+  Shield,
+  ShieldCheck,
+  Settings,
+  AlertTriangle,
+  CheckCircle2,
+  X,
+  ExternalLink,
+  Info,
+} from 'lucide-react';
 import { formatKm } from '../lib/utils';
 import { cn } from '../lib/utils';
+import { Capacitor } from '@capacitor/core';
+
+const isNative = () => Capacitor.isNativePlatform();
 
 export default function Odometer() {
   const { vehicles, activeVehicle, updateVehicle } = useVehicles();
-  const { isTracking, sessionDistance, toggleTracking } = useGPS(activeVehicle?.id || null);
-  
+  const {
+    isTracking,
+    sessionDistance,
+    permissionState,
+    flow,
+    toggleTracking,
+    confirmBackgroundPermission,
+    skipBackgroundPermission,
+  } = useGPS(activeVehicle?.id || null);
+
   const [isManualEdit, setIsManualEdit] = useState(false);
   const [manualKm, setManualKm] = useState(activeVehicle?.currentOdometer.toString() || '');
 
@@ -18,49 +43,70 @@ export default function Odometer() {
     if (!activeVehicle) return;
     const km = parseInt(manualKm, 10);
     if (isNaN(km) || km < 0) return;
-    
     updateVehicle(activeVehicle.id, { currentOdometer: km });
     setIsManualEdit(false);
   };
 
   if (!activeVehicle) {
-    return <Layout title="Odometer"><div className="p-8 text-center text-muted-foreground">Belum ada kendaraan aktif.</div></Layout>;
+    return (
+      <Layout title="Odometer">
+        <div className="p-8 text-center text-muted-foreground">
+          Belum ada kendaraan aktif.
+        </div>
+      </Layout>
+    );
   }
 
   const currentDisplay = activeVehicle.currentOdometer + (isTracking ? sessionDistance : 0);
 
   return (
     <Layout title="Odometer & GPS">
-      <div className="p-4 space-y-6 flex flex-col h-full">
-        
-        {/* Main Display */}
-        <div className="bg-card border rounded-2xl p-8 text-center shadow-sm relative overflow-hidden flex-none">
+      <div className="p-4 space-y-4 flex flex-col">
+
+        {/* ── Odometer Display ─────────────────────────────────── */}
+        <div className="bg-card border rounded-2xl p-8 text-center shadow-sm relative overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
-          
-          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Total Jarak Tempuh</h2>
-          
+
+          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2">
+            Total Jarak Tempuh
+          </h2>
+
           {isManualEdit ? (
             <div className="flex items-center justify-center gap-2 my-4 relative z-10">
-              <input 
-                type="number" 
+              <input
+                type="number"
                 value={manualKm}
                 onChange={(e) => setManualKm(e.target.value)}
-                className="bg-background border text-2xl font-mono p-2 rounded-lg w-32 text-center"
+                className="bg-background border text-2xl font-mono p-2 rounded-lg w-36 text-center"
                 autoFocus
               />
-              <button onClick={handleManualSave} className="bg-primary text-primary-foreground px-4 py-2.5 rounded-lg font-semibold">Simpan</button>
+              <button
+                onClick={handleManualSave}
+                className="bg-primary text-primary-foreground px-4 py-2.5 rounded-lg font-semibold"
+              >
+                Simpan
+              </button>
             </div>
           ) : (
             <div className="my-4 relative z-10 group">
-              <div className="font-mono text-5xl font-black tracking-tighter text-foreground tabular-nums">
+              <motion.div
+                key={Math.floor(currentDisplay)}
+                initial={{ opacity: 0.6, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="font-mono text-5xl font-black tracking-tighter text-foreground tabular-nums"
+              >
                 {currentDisplay.toFixed(isTracking ? 1 : 0)}
-              </div>
+              </motion.div>
               <div className="text-lg text-muted-foreground mt-1 font-medium">kilometer</div>
-              
+
               {!isTracking && (
-                <button 
-                  onClick={() => setIsManualEdit(true)}
+                <button
+                  onClick={() => {
+                    setManualKm(activeVehicle.currentOdometer.toString());
+                    setIsManualEdit(true);
+                  }}
                   className="absolute -right-2 -top-2 p-2 bg-muted rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                  title="Edit manual"
                 >
                   <Edit3 size={16} />
                 </button>
@@ -68,27 +114,176 @@ export default function Odometer() {
             </div>
           )}
 
-          <div className="inline-flex items-center gap-1.5 bg-muted px-3 py-1.5 rounded-full text-xs font-medium text-muted-foreground mt-2 relative z-10">
-            <Disc size={12} className={cn(isTracking && "animate-spin text-primary")} />
-            {isTracking ? "GPS Aktif" : "Odometer Tersimpan"}
+          <div
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium mt-2 relative z-10',
+              isTracking
+                ? 'bg-emerald-500/15 text-emerald-400'
+                : 'bg-muted text-muted-foreground'
+            )}
+          >
+            <Disc size={12} className={cn(isTracking && 'animate-spin text-emerald-400')} />
+            {isTracking
+              ? `GPS Aktif · +${sessionDistance.toFixed(2)} km sesi ini`
+              : 'Odometer Tersimpan'}
           </div>
         </div>
 
-        {/* GPS Control */}
-        <div className="flex-none">
-          <button
+        {/* ── Background Permission Guide ───────────────────────── */}
+        <AnimatePresence>
+          {flow === 'show_background_guide' && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <ShieldCheck size={18} className="text-amber-400" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-amber-300 text-sm mb-1">
+                    Aktifkan Izin Lokasi Penuh
+                  </p>
+                  <p className="text-xs text-amber-200/80 leading-relaxed mb-3">
+                    {isNative()
+                      ? 'Untuk mencatat jarak saat aplikasi di latar belakang, ubah izin lokasi menjadi "Izinkan Sepanjang Waktu" di Pengaturan.'
+                      : 'Di Android, agar GPS bisa berjalan di latar belakang, izinkan lokasi "Sepanjang Waktu" di Pengaturan Aplikasi.'}
+                  </p>
+
+                  {/* Step-by-step guide */}
+                  <div className="space-y-1.5 mb-4">
+                    {(isNative()
+                      ? [
+                          'Ketuk "Buka Pengaturan" di bawah',
+                          'Pilih menu Izin (Permissions)',
+                          'Pilih Lokasi',
+                          'Pilih "Izinkan Sepanjang Waktu"',
+                          'Kembali ke aplikasi',
+                        ]
+                      : [
+                          'Buka Pengaturan Android',
+                          'Pilih Aplikasi > Jadwal Ganti Oli',
+                          'Pilih Izin > Lokasi',
+                          'Pilih "Izinkan Sepanjang Waktu"',
+                        ]
+                    ).map((step, i) => (
+                      <div key={i} className="flex items-center gap-2 text-xs text-amber-100/70">
+                        <div className="w-5 h-5 rounded-full bg-amber-500/30 flex items-center justify-center text-amber-300 font-bold flex-shrink-0 text-[10px]">
+                          {i + 1}
+                        </div>
+                        {step}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2">
+                    {isNative() && (
+                      <button
+                        onClick={confirmBackgroundPermission}
+                        className="flex items-center gap-1.5 bg-amber-500 text-black px-4 py-2 rounded-xl text-xs font-bold"
+                      >
+                        <ExternalLink size={13} />
+                        Buka Pengaturan
+                      </button>
+                    )}
+                    <button
+                      onClick={skipBackgroundPermission}
+                      className="flex items-center gap-1.5 bg-muted text-muted-foreground px-4 py-2 rounded-xl text-xs font-medium"
+                    >
+                      Lanjut Tanpa Latar Belakang
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* ── Permission Denied State ───────────────────────────── */}
+        <AnimatePresence>
+          {flow === 'denied' && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="bg-destructive/10 border border-destructive/30 rounded-2xl p-4"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle size={18} className="text-destructive mt-0.5 flex-shrink-0" />
+                <div>
+                  <p className="font-semibold text-destructive text-sm mb-1">
+                    Izin Lokasi Ditolak
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed mb-3">
+                    Akses lokasi diblokir. Untuk mengaktifkan GPS, buka Pengaturan aplikasi
+                    dan ubah izin Lokasi menjadi "Izinkan Saat Menggunakan Aplikasi" atau
+                    "Izinkan Sepanjang Waktu".
+                  </p>
+                  {isNative() && (
+                    <button
+                      onClick={confirmBackgroundPermission}
+                      className="flex items-center gap-1.5 bg-muted px-3 py-1.5 rounded-lg text-xs font-medium"
+                    >
+                      <ExternalLink size={12} />
+                      Buka Pengaturan
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* ── Permission Status Badge ───────────────────────────── */}
+        {permissionState !== 'undetermined' && flow !== 'denied' && flow !== 'show_background_guide' && (
+          <div className="flex items-center gap-2 px-1">
+            {permissionState === 'background' ? (
+              <>
+                <ShieldCheck size={13} className="text-emerald-400" />
+                <span className="text-xs text-emerald-400 font-medium">
+                  Izin Lokasi: Sepanjang Waktu
+                </span>
+              </>
+            ) : permissionState === 'foreground' ? (
+              <>
+                <Shield size={13} className="text-amber-400" />
+                <span className="text-xs text-amber-400 font-medium">
+                  Izin Lokasi: Hanya Saat Digunakan
+                </span>
+              </>
+            ) : (
+              <>
+                <MapPin size={13} className="text-muted-foreground" />
+                <span className="text-xs text-muted-foreground">Lokasi belum diizinkan</span>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ── GPS Toggle Button ─────────────────────────────────── */}
+        <div>
+          <motion.button
+            whileTap={{ scale: 0.97 }}
             onClick={toggleTracking}
+            disabled={flow === 'requesting'}
             className={cn(
-              "w-full flex items-center justify-center gap-3 py-4 rounded-2xl font-bold text-lg transition-all duration-300 relative overflow-hidden",
-              isTracking 
-                ? "bg-destructive text-destructive-foreground shadow-lg shadow-destructive/20" 
-                : "bg-primary text-primary-foreground shadow-lg shadow-primary/20"
+              'w-full flex items-center justify-center gap-3 py-4 rounded-2xl font-bold text-lg transition-all duration-300 relative overflow-hidden disabled:opacity-60',
+              isTracking
+                ? 'bg-destructive text-destructive-foreground shadow-lg shadow-destructive/20'
+                : 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
             )}
           >
-            {isTracking ? (
+            {flow === 'requesting' ? (
+              <>
+                <Disc size={20} className="animate-spin" />
+                Meminta Izin Lokasi...
+              </>
+            ) : isTracking ? (
               <>
                 <span className="absolute inset-0 bg-white/10 animate-pulse" />
-                <div className="w-3 h-3 bg-white rounded-full animate-ping mr-2" />
+                <div className="w-3 h-3 bg-white rounded-full animate-ping mr-1" />
                 Hentikan Tracking GPS
               </>
             ) : (
@@ -97,12 +292,26 @@ export default function Odometer() {
                 Mulai Tracking Perjalanan
               </>
             )}
-          </button>
-          
-          <p className="text-center text-xs text-muted-foreground mt-3 px-4">
-            Fitur GPS akan merekam jarak otomatis sambil aplikasi terbuka.
+          </motion.button>
+
+          <p className="text-center text-xs text-muted-foreground mt-3 px-4 leading-relaxed">
+            {isTracking
+              ? 'GPS sedang aktif dan merekam jarak. Jarak tersimpan otomatis tiap 30 detik.'
+              : permissionState === 'background'
+              ? 'Izin lokasi penuh aktif. GPS dapat berjalan di latar belakang.'
+              : 'Aktifkan GPS untuk merekam jarak otomatis. Izin lokasi diperlukan.'}
           </p>
         </div>
+
+        {/* ── Manual Input Info ─────────────────────────────────── */}
+        {!isTracking && (
+          <div className="bg-muted/40 rounded-xl p-3 flex items-center gap-2">
+            <Info size={14} className="text-muted-foreground flex-shrink-0" />
+            <p className="text-xs text-muted-foreground">
+              GPS tidak tersedia? Ketuk angka odometer di atas untuk mengubah secara manual.
+            </p>
+          </div>
+        )}
 
       </div>
     </Layout>
