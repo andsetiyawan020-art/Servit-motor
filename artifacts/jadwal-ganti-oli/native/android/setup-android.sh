@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 # setup-android.sh — Apply BackgroundGps native plugin to the Android project
-#
-# Run this AFTER `npx cap add android` from the jadwal-ganti-oli (Jadwal Service) directory.
-# Usage:
-#   cd artifacts/jadwal-ganti-oli
-#   bash native/android/setup-android.sh
+# Supports both Java and Kotlin projects.
 # ============================================================
 
 set -euo pipefail
@@ -26,109 +22,119 @@ if [[ ! -d "$ANDROID_DIR" ]]; then
 fi
 echo "✅ Android project found."
 
-# ── 2. Find MainActivity.kt dynamically ─────────────────────────────────────
-# Capacitor may place it under java/ or kotlin/, depending on version and config.
+# ── 2. Find MainActivity automatically ─────────────────────────────────────
 echo ""
-echo "🔍 Searching for MainActivity.kt..."
+echo "🔍 Searching for MainActivity (Java or Kotlin)..."
 
-MAIN_ACTIVITY="$(find "$ANDROID_DIR/app/src/main" -name "MainActivity.kt" 2>/dev/null | head -1)"
+# Support both .kt and .java
+MAIN_ACTIVITY="$(find "$ANDROID_DIR/app/src/main" \( -name "MainActivity.kt" -o -name "MainActivity.java" \) 2>/dev/null | head -1)"
 
 if [[ -z "$MAIN_ACTIVITY" ]]; then
   echo ""
-  echo "❌ MainActivity.kt not found anywhere under:"
+  echo "❌ MainActivity (.kt or .java) not found anywhere under:"
   echo "   $ANDROID_DIR/app/src/main"
-  echo ""
-  echo "   Contents of android/app/src/main:"
-  find "$ANDROID_DIR/app/src/main" -maxdepth 4 -type f | sort
-  echo ""
-  echo "   Possible fixes:"
-  echo "   1. Make sure 'npx cap add android' completed successfully."
-  echo "   2. Check that capacitor.config.ts has the correct appId (com.jadwalgantiol.app)."
-  echo "   3. Try: npx cap add android  (if android/ folder was created manually or is corrupted)"
   exit 1
 fi
 
-# Derive the Java package directory from MainActivity.kt's location
+# Detect language
+EXT="${MAIN_ACTIVITY##*.}"
+IS_KOTLIN=false
+if [[ "$EXT" == "kt" ]]; then
+  IS_KOTLIN=true
+fi
+
 JAVA_PKG_DIR="$(dirname "$MAIN_ACTIVITY")"
-echo "✅ MainActivity.kt found at: $MAIN_ACTIVITY"
+echo "✅ MainActivity found at: $MAIN_ACTIVITY ($(if $IS_KOTLIN; then echo "Kotlin"; else echo "Java"; fi))"
 echo "📁 Package dir: $JAVA_PKG_DIR"
 
-# ── 3. Copy Kotlin source files into the same package dir ───────────────────
-cp "$SCRIPT_DIR/BackgroundGpsService.kt" "$JAVA_PKG_DIR/BackgroundGpsService.kt"
-cp "$SCRIPT_DIR/BackgroundGpsPlugin.kt"  "$JAVA_PKG_DIR/BackgroundGpsPlugin.kt"
-echo "✅ Kotlin source files copied to $JAVA_PKG_DIR"
-
-# ── 4. Detect the actual package name from MainActivity.kt ──────────────────
-PACKAGE_NAME="$(grep -m1 '^package ' "$MAIN_ACTIVITY" | sed 's/package //' | tr -d '[:space:]')"
+# ── 3. Detect the actual package name from MainActivity ──────────────────────
+# Match 'package ' and then everything until a semicolon or end of line
+PACKAGE_NAME="$(grep -m1 '^package ' "$MAIN_ACTIVITY" | sed 's/package //' | sed 's/;//' | tr -d '[:space:]')"
 echo "📦 Package name: $PACKAGE_NAME"
 
-# Update package declarations in copied files to match the actual package name
-if [[ -n "$PACKAGE_NAME" && "$PACKAGE_NAME" != "com.jadwalgantiol.app" ]]; then
-  sed -i "s|^package com.jadwalgantiol.app|package $PACKAGE_NAME|g" \
-    "$JAVA_PKG_DIR/BackgroundGpsService.kt" \
-    "$JAVA_PKG_DIR/BackgroundGpsPlugin.kt"
-  echo "✅ Package name updated to $PACKAGE_NAME in Kotlin files"
+# ── 4. Copy source files into the same package dir ──────────────────────────
+if $IS_KOTLIN; then
+  cp "$SCRIPT_DIR/BackgroundGpsService.kt" "$JAVA_PKG_DIR/BackgroundGpsService.kt"
+  cp "$SCRIPT_DIR/BackgroundGpsPlugin.kt"  "$JAVA_PKG_DIR/BackgroundGpsPlugin.kt"
+  PLUGIN_FILES=("$JAVA_PKG_DIR/BackgroundGpsService.kt" "$JAVA_PKG_DIR/BackgroundGpsPlugin.kt")
+  echo "✅ Kotlin source files copied."
+else
+  cp "$SCRIPT_DIR/BackgroundGpsService.java" "$JAVA_PKG_DIR/BackgroundGpsService.java"
+  cp "$SCRIPT_DIR/BackgroundGpsPlugin.java"  "$JAVA_PKG_DIR/BackgroundGpsPlugin.java"
+  PLUGIN_FILES=("$JAVA_PKG_DIR/BackgroundGpsService.java" "$JAVA_PKG_DIR/BackgroundGpsPlugin.java")
+  echo "✅ Java source files copied."
 fi
 
-# ── 5. Register plugin in MainActivity.kt ───────────────────────────────────
+# Update package declarations in copied files
+for FILE in "${PLUGIN_FILES[@]}"; do
+  if [[ -n "$PACKAGE_NAME" ]]; then
+    if $IS_KOTLIN; then
+      sed -i "s|^package .*|package $PACKAGE_NAME|" "$FILE"
+    else
+      sed -i "s|^package .*|package $PACKAGE_NAME;|" "$FILE"
+    fi
+  fi
+done
+echo "✅ Package name updated in plugin files."
+
+# ── 5. Register plugin in MainActivity ──────────────────────────────────────
 if grep -q "BackgroundGpsPlugin" "$MAIN_ACTIVITY"; then
-  echo "ℹ️  BackgroundGpsPlugin already registered in MainActivity.kt"
+  echo "ℹ️  BackgroundGpsPlugin already registered in MainActivity."
 else
-  # Detect if the file already has an onCreate override
-  if grep -q "override fun onCreate" "$MAIN_ACTIVITY"; then
-    # Insert registerPlugin() BEFORE super.onCreate()
-    sed -i "s|super\.onCreate(savedInstanceState)|registerPlugin(BackgroundGpsPlugin::class.java)\n        super.onCreate(savedInstanceState)|" "$MAIN_ACTIVITY"
-    echo "✅ registerPlugin() inserted before existing super.onCreate()"
-  elif grep -q "class MainActivity" "$MAIN_ACTIVITY"; then
-    # No onCreate yet — inject full override
-    sed -i "s|class MainActivity : BridgeActivity() {|class MainActivity : BridgeActivity() {\n    override fun onCreate(savedInstanceState: android.os.Bundle?) {\n        registerPlugin(BackgroundGpsPlugin::class.java)\n        super.onCreate(savedInstanceState)\n    }|" "$MAIN_ACTIVITY"
-    echo "✅ Full onCreate() override injected into MainActivity.kt"
+  if $IS_KOTLIN; then
+    # Kotlin Logic
+    if grep -q "override fun onCreate" "$MAIN_ACTIVITY"; then
+      sed -i "s|super\.onCreate(savedInstanceState)|registerPlugin(BackgroundGpsPlugin::class.java)\n        super.onCreate(savedInstanceState)|" "$MAIN_ACTIVITY"
+      echo "✅ registerPlugin() inserted before super.onCreate() (Kotlin)"
+    elif grep -q "class MainActivity" "$MAIN_ACTIVITY"; then
+      sed -i "s|class MainActivity : BridgeActivity().*{|class MainActivity : BridgeActivity() {\n    override fun onCreate(savedInstanceState: android.os.Bundle?) {\n        registerPlugin(BackgroundGpsPlugin::class.java)\n        super.onCreate(savedInstanceState)\n    }|" "$MAIN_ACTIVITY"
+      echo "✅ Full onCreate() override injected (Kotlin)"
+    fi
   else
-    echo "⚠️  Could not auto-patch MainActivity.kt."
-    echo "   Add this manually inside the MainActivity class body:"
-    echo ""
-    echo "   override fun onCreate(savedInstanceState: android.os.Bundle?) {"
-    echo "       registerPlugin(BackgroundGpsPlugin::class.java)"
-    echo "       super.onCreate(savedInstanceState)"
-    echo "   }"
+    # Java Logic
+    # 1. Ensure imports
+    if ! grep -q "import android.os.Bundle;" "$MAIN_ACTIVITY"; then
+      # Insert after the package line
+      sed -i "/^package /a \\\nimport android.os.Bundle;" "$MAIN_ACTIVITY"
+      echo "✅ Added android.os.Bundle import"
+    fi
+
+    if grep -q "public void onCreate" "$MAIN_ACTIVITY"; then
+      # Insert registerPlugin() BEFORE super.onCreate()
+      sed -i "s|super\.onCreate(savedInstanceState);|registerPlugin(BackgroundGpsPlugin.class);\n        super.onCreate(savedInstanceState);|" "$MAIN_ACTIVITY"
+      echo "✅ registerPlugin() inserted before super.onCreate() (Java)"
+    elif grep -q "public class MainActivity" "$MAIN_ACTIVITY"; then
+      # No onCreate yet — inject full override
+      sed -i "s|public class MainActivity extends BridgeActivity.*{|public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(BackgroundGpsPlugin.class);\n        super.onCreate(savedInstanceState);\n    }|" "$MAIN_ACTIVITY"
+      echo "✅ Full onCreate() override injected (Java)"
+    fi
   fi
 fi
-
-echo ""
-cat "$MAIN_ACTIVITY"
-echo ""
 
 # ── 6. Patch AndroidManifest.xml ────────────────────────────────────────────
-if [[ ! -f "$MANIFEST" ]]; then
-  echo "❌ AndroidManifest.xml not found at $MANIFEST"
-  exit 1
-fi
+if [[ -f "$MANIFEST" ]]; then
+  add_permission() {
+    local perm="$1"
+    if ! grep -q "$perm" "$MANIFEST"; then
+      sed -i "s|<application|<uses-permission android:name=\"$perm\" />\n    <application|" "$MANIFEST"
+      echo "   + $perm"
+    fi
+  }
 
-add_permission() {
-  local perm="$1"
-  if ! grep -q "$perm" "$MANIFEST"; then
-    sed -i "s|<application|<uses-permission android:name=\"$perm\" />\n    <application|" "$MANIFEST"
-    echo "   + $perm"
-  else
-    echo "   ✓ $perm (already present)"
+  echo "📋 Checking permissions in AndroidManifest.xml..."
+  add_permission "android.permission.ACCESS_FINE_LOCATION"
+  add_permission "android.permission.ACCESS_COARSE_LOCATION"
+  add_permission "android.permission.ACCESS_BACKGROUND_LOCATION"
+  add_permission "android.permission.FOREGROUND_SERVICE"
+  add_permission "android.permission.FOREGROUND_SERVICE_LOCATION"
+  add_permission "android.permission.POST_NOTIFICATIONS"
+  add_permission "android.permission.WAKE_LOCK"
+  add_permission "android.permission.RECEIVE_BOOT_COMPLETED"
+
+  if ! grep -q "BackgroundGpsService" "$MANIFEST"; then
+    sed -i 's|</application>|        <service\n            android:name=".BackgroundGpsService"\n            android:enabled="true"\n            android:exported="false"\n            android:foregroundServiceType="location" />\n    </application>|' "$MANIFEST"
+    echo "✅ Service declaration added to AndroidManifest.xml"
   fi
-}
-
-echo "📋 Adding permissions to AndroidManifest.xml..."
-add_permission "android.permission.ACCESS_FINE_LOCATION"
-add_permission "android.permission.ACCESS_COARSE_LOCATION"
-add_permission "android.permission.ACCESS_BACKGROUND_LOCATION"
-add_permission "android.permission.FOREGROUND_SERVICE"
-add_permission "android.permission.FOREGROUND_SERVICE_LOCATION"
-add_permission "android.permission.POST_NOTIFICATIONS"
-add_permission "android.permission.WAKE_LOCK"
-add_permission "android.permission.RECEIVE_BOOT_COMPLETED"
-
-if ! grep -q "BackgroundGpsService" "$MANIFEST"; then
-  sed -i 's|</application>|        <service\n            android:name=".BackgroundGpsService"\n            android:enabled="true"\n            android:exported="false"\n            android:foregroundServiceType="location" />\n    </application>|' "$MANIFEST"
-  echo "✅ Service declaration added to AndroidManifest.xml"
-else
-  echo "ℹ️  Service already declared in AndroidManifest.xml"
 fi
 
 # ── 7. Gradle dependencies ──────────────────────────────────────────────────
@@ -137,22 +143,12 @@ if [[ -f "$BUILD_GRADLE" ]]; then
   if ! grep -q "play-services-location" "$BUILD_GRADLE"; then
     sed -i 's/dependencies {/dependencies {\n    implementation "com.google.android.gms:play-services-location:21.3.0"/' "$BUILD_GRADLE"
     echo "✅ play-services-location added to app/build.gradle"
-  else
-    echo "ℹ️  play-services-location already in build.gradle"
   fi
   if ! grep -q "localbroadcastmanager" "$BUILD_GRADLE"; then
     sed -i 's/dependencies {/dependencies {\n    implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.1.0"/' "$BUILD_GRADLE"
     echo "✅ localbroadcastmanager added to app/build.gradle"
-  else
-    echo "ℹ️  localbroadcastmanager already in build.gradle"
   fi
 fi
 
 echo ""
-echo "🎉 Android setup complete!"
-echo ""
-echo "Next steps:"
-echo "  1. Build web app:       pnpm run build"
-echo "  2. Sync Capacitor:      npx cap sync android"
-echo "  3. Open Android Studio: npx cap open android"
-echo "  4. Build APK:           Build > Generate Signed Bundle/APK"
+echo "🎉 Android setup complete for $(if $IS_KOTLIN; then echo "Kotlin"; else echo "Java"; fi) project!"
