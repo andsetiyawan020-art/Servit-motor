@@ -2,7 +2,7 @@
 # ============================================================
 # setup-android.sh — Apply BackgroundGps native plugin to the Android project
 #
-# Run this AFTER `npx cap add android` from the jadwal-ganti-oli directory.
+# Run this AFTER `npx cap add android` from the jadwal-ganti-oli (Jadwal Service) directory.
 # Usage:
 #   cd artifacts/jadwal-ganti-oli
 #   bash native/android/setup-android.sh

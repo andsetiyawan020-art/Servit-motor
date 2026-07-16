@@ -279,7 +279,7 @@ export default function Odometer() {
                         ]
                       : [
                           'Buka Pengaturan Android',
-                          'Pilih Aplikasi > Jadwal Ganti Oli',
+                          'Pilih Aplikasi > Jadwal Service',
                           'Pilih Izin > Lokasi',
                           'Pilih "Izinkan Sepanjang Waktu"',
                         ]

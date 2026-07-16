@@ -335,7 +335,7 @@ export default function SettingsPage() {
         </section>
 
         <div className="text-center mt-8 text-xs text-muted-foreground flex items-center justify-center gap-1">
-          <Info size={12} /> Jadwal Ganti Oli v1.0.0
+          <Info size={12} /> Jadwal Service v1.0.0
         </div>
       </div>
     </Layout>

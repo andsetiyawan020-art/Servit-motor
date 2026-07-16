@@ -37,7 +37,7 @@ export function Layout({ children, title, action }: { children: ReactNode; title
       {/* Top Header */}
       <header className="h-16 flex-none flex items-center justify-between px-4 border-b border-border bg-card/80 backdrop-blur-md z-10 sticky top-0">
         <h1 className="text-lg font-bold tracking-tight text-foreground truncate">
-          {title || "Jadwal Ganti Oli"}
+          {title || "Jadwal Service"}
         </h1>
         <div className="flex items-center gap-3">
           {action}

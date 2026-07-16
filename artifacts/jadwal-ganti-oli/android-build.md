@@ -1,4 +1,4 @@
-# Build Android APK — Jadwal Ganti Oli
+# Build Android APK — Jadwal Service
 
 ## Prerequisites
 
@@ -64,7 +64,7 @@ JS (BackgroundGps.ts)          Android (Kotlin)
        persistDelta()                   │
        (localStorage)                   │
                                    Updates notification:
-                                   "Jadwal Ganti Oli sedang melacak"
+                                   "Jadwal Service sedang melacak"
                                    "42 km/jam  •  3.2 km hari ini"
 ```
 
@@ -73,7 +73,7 @@ JS (BackgroundGps.ts)          Android (Kotlin)
 While tracking is active, Android shows a permanent notification:
 
 ```
-[🔵] Jadwal Ganti Oli sedang melacak perjalanan
+[🔵] Jadwal Service sedang melacak perjalanan
      42 km/jam  •  3.2 km hari ini
      [Hentikan]
 ```
@@ -167,15 +167,15 @@ dependencies {
 ## Troubleshooting
 
 ### GPS not updating in background
-- Check "Allow all the time" is set: Settings → Apps → Jadwal Ganti Oli → Permissions → Location → Allow all the time
+- Check "Allow all the time" is set: Settings → Apps → Jadwal Service → Permissions → Location → Allow all the time
 - Android 12+ may restrict background location for battery optimization. Add app to battery whitelist.
 
 ### Notification not showing
 - Android 13+: grant `POST_NOTIFICATIONS` permission when prompted
-- Check notification is not silenced: Settings → Apps → Jadwal Ganti Oli → Notifications → GPS Tracking → show
+- Check notification is not silenced: Settings → Apps → Jadwal Service → Notifications → GPS Tracking → show
 
 ### Service stops unexpectedly
-- Disable battery optimization: Settings → Apps → Jadwal Ganti Oli → Battery → Unrestricted
+- Disable battery optimization: Settings → Apps → Jadwal Service → Battery → Unrestricted
 - Some OEM Android (Xiaomi, OPPO, Samsung) have aggressive app killers. Add app to whitelist.
 
 ### Build error: `BackgroundGpsService not found`

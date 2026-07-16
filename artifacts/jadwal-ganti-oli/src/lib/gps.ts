@@ -128,7 +128,7 @@ const handleBGUpdate = (update: BGGpsUpdate) => {
   if (isNative() && update.status !== 'accuracy_ignored') {
     const moving = update.status === 'moving';
     BackgroundGps.updateNotification({
-      title: 'Jadwal Ganti Oli sedang melacak perjalanan',
+      title: 'Jadwal Service sedang melacak perjalanan',
       text: moving
         ? `${update.speed.toFixed(0)} km/jam • ${getTodayDistance().toFixed(1)} km hari ini`
         : update.status === 'stopped'

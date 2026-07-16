@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.jadwalgantiol.app',
-  appName: 'Jadwal Ganti Oli',
+  appName: 'Jadwal Service',
   webDir: 'dist/public',
   server: {
     androidScheme: 'https',

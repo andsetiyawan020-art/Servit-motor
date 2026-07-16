@@ -1,6 +1,6 @@
 {
-  "name": "Jadwal Ganti Oli",
-  "short_name": "Ganti Oli",
+  "name": "Jadwal Service",
+  "short_name": "Jadwal Service",
   "description": "Pengingat jadwal servis dan ganti oli kendaraan Anda",
   "theme_color": "#0f172a",
   "background_color": "#0f172a",

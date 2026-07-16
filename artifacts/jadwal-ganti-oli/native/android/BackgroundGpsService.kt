@@ -64,7 +64,7 @@ class BackgroundGpsService : Service() {
     private var sessionDistance = 0.0  // km
 
     // Current notification content (updated by JS via ACTION_UPDATE_NOTIFICATION)
-    private var notifTitle = "Jadwal Ganti Oli sedang melacak perjalanan"
+    private var notifTitle = "Jadwal Service sedang melacak perjalanan"
     private var notifText  = "Menunggu sinyal GPS..."
 
     // ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -246,7 +246,7 @@ class BackgroundGpsService : Service() {
             "GPS Tracking",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Notifikasi tracking GPS aktif — Jadwal Ganti Oli"
+            description = "Notifikasi tracking GPS aktif — Jadwal Service"
             setShowBadge(false)
             enableVibration(false)
         }
