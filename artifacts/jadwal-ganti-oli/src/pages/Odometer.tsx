@@ -13,10 +13,16 @@ import {
   ShieldCheck,
   Settings,
   AlertTriangle,
-  CheckCircle2,
-  X,
-  ExternalLink,
   Info,
+  ExternalLink,
+  Gauge,
+  Route,
+  Bug,
+  ChevronDown,
+  ChevronUp,
+  Zap,
+  ZapOff,
+  Clock,
 } from 'lucide-react';
 import { formatKm } from '../lib/utils';
 import { cn } from '../lib/utils';
@@ -24,13 +30,66 @@ import { Capacitor } from '@capacitor/core';
 
 const isNative = () => Capacitor.isNativePlatform();
 
+// ─── GPS Status config ────────────────────────────────────────────────────────
+
+type StatusConfig = {
+  label: string;
+  color: string;
+  bg: string;
+  border: string;
+  dot: string;
+  pulse: boolean;
+};
+
+const STATUS_CONFIG: Record<string, StatusConfig> = {
+  inactive: {
+    label: 'GPS Nonaktif',
+    color: 'text-muted-foreground',
+    bg: 'bg-muted/50',
+    border: 'border-muted',
+    dot: 'bg-muted-foreground',
+    pulse: false,
+  },
+  waiting: {
+    label: 'Menunggu Sinyal GPS',
+    color: 'text-amber-400',
+    bg: 'bg-amber-500/10',
+    border: 'border-amber-500/30',
+    dot: 'bg-amber-400',
+    pulse: true,
+  },
+  stopped: {
+    label: 'Kendaraan Berhenti',
+    color: 'text-sky-400',
+    bg: 'bg-sky-500/10',
+    border: 'border-sky-500/30',
+    dot: 'bg-sky-400',
+    pulse: false,
+  },
+  moving: {
+    label: 'Kendaraan Bergerak',
+    color: 'text-emerald-400',
+    bg: 'bg-emerald-500/10',
+    border: 'border-emerald-500/30',
+    dot: 'bg-emerald-400',
+    pulse: true,
+  },
+};
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
 export default function Odometer() {
   const { vehicles, activeVehicle, updateVehicle } = useVehicles();
   const {
     isTracking,
-    sessionDistance,
     permissionState,
     flow,
+    trackingStatus,
+    currentSpeed,
+    sessionDistance,
+    todayDistance,
+    totalOdo,
+    debugInfo,
     toggleTracking,
     confirmBackgroundPermission,
     skipBackgroundPermission,
@@ -38,6 +97,7 @@ export default function Odometer() {
 
   const [isManualEdit, setIsManualEdit] = useState(false);
   const [manualKm, setManualKm] = useState(activeVehicle?.currentOdometer.toString() || '');
+  const [debugOpen, setDebugOpen] = useState(false);
 
   const handleManualSave = () => {
     if (!activeVehicle) return;
@@ -57,18 +117,20 @@ export default function Odometer() {
     );
   }
 
-  const currentDisplay = activeVehicle.currentOdometer + (isTracking ? sessionDistance : 0);
+  // When tracking, use live totalOdo; otherwise use stored value
+  const displayOdo = isTracking && totalOdo > 0 ? totalOdo : activeVehicle.currentOdometer;
+  const statusCfg = STATUS_CONFIG[trackingStatus] ?? STATUS_CONFIG.inactive;
 
   return (
     <Layout title="Odometer & GPS">
       <div className="p-4 space-y-4 flex flex-col">
 
-        {/* ── Odometer Display ─────────────────────────────────── */}
-        <div className="bg-card border rounded-2xl p-8 text-center shadow-sm relative overflow-hidden">
+        {/* ── Odometer Display ───────────────────────────────────────── */}
+        <div className="bg-card border rounded-2xl p-6 text-center shadow-sm relative overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
 
-          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2">
-            Total Jarak Tempuh
+          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1 relative z-10">
+            Total Odometer
           </h2>
 
           {isManualEdit ? (
@@ -88,16 +150,16 @@ export default function Odometer() {
               </button>
             </div>
           ) : (
-            <div className="my-4 relative z-10 group">
+            <div className="my-3 relative z-10 group">
               <motion.div
-                key={Math.floor(currentDisplay)}
-                initial={{ opacity: 0.6, y: -4 }}
+                key={Math.floor(displayOdo)}
+                initial={{ opacity: 0.7, y: -3 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="font-mono text-5xl font-black tracking-tighter text-foreground tabular-nums"
               >
-                {currentDisplay.toFixed(isTracking ? 1 : 0)}
+                {displayOdo.toFixed(isTracking ? 1 : 0)}
               </motion.div>
-              <div className="text-lg text-muted-foreground mt-1 font-medium">kilometer</div>
+              <div className="text-base text-muted-foreground mt-0.5 font-medium">kilometer</div>
 
               {!isTracking && (
                 <button
@@ -114,22 +176,76 @@ export default function Odometer() {
             </div>
           )}
 
+          {/* GPS Status badge */}
           <div
             className={cn(
-              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium mt-2 relative z-10',
-              isTracking
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'bg-muted text-muted-foreground'
+              'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border relative z-10 mt-1',
+              statusCfg.bg, statusCfg.border, statusCfg.color
             )}
           >
-            <Disc size={12} className={cn(isTracking && 'animate-spin text-emerald-400')} />
-            {isTracking
-              ? `GPS Aktif · +${sessionDistance.toFixed(2)} km sesi ini`
-              : 'Odometer Tersimpan'}
+            <span
+              className={cn(
+                'w-2 h-2 rounded-full flex-shrink-0',
+                statusCfg.dot,
+                statusCfg.pulse && 'animate-pulse'
+              )}
+            />
+            {statusCfg.label}
           </div>
         </div>
 
-        {/* ── Background Permission Guide ───────────────────────── */}
+        {/* ── Live Stats Row ─────────────────────────────────────────── */}
+        {isTracking && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="grid grid-cols-3 gap-3"
+          >
+            {/* Speed */}
+            <div className={cn(
+              'bg-card border rounded-xl p-3 text-center',
+              trackingStatus === 'moving' ? 'border-emerald-500/40' : 'border-border'
+            )}>
+              <div className="flex items-center justify-center gap-1 text-muted-foreground mb-1">
+                <Gauge size={12} />
+                <span className="text-[10px] font-medium uppercase tracking-wide">Kecepatan</span>
+              </div>
+              <div className={cn(
+                'font-mono text-xl font-bold',
+                trackingStatus === 'moving' ? 'text-emerald-400' : 'text-foreground'
+              )}>
+                {currentSpeed.toFixed(0)}
+              </div>
+              <div className="text-[10px] text-muted-foreground">km/jam</div>
+            </div>
+
+            {/* Today's distance */}
+            <div className="bg-card border rounded-xl p-3 text-center">
+              <div className="flex items-center justify-center gap-1 text-muted-foreground mb-1">
+                <Route size={12} />
+                <span className="text-[10px] font-medium uppercase tracking-wide">Hari Ini</span>
+              </div>
+              <div className="font-mono text-xl font-bold text-foreground">
+                {todayDistance.toFixed(1)}
+              </div>
+              <div className="text-[10px] text-muted-foreground">km</div>
+            </div>
+
+            {/* Session distance */}
+            <div className="bg-card border rounded-xl p-3 text-center">
+              <div className="flex items-center justify-center gap-1 text-muted-foreground mb-1">
+                <Navigation size={12} />
+                <span className="text-[10px] font-medium uppercase tracking-wide">Sesi Ini</span>
+              </div>
+              <div className="font-mono text-xl font-bold text-foreground">
+                {sessionDistance.toFixed(2)}
+              </div>
+              <div className="text-[10px] text-muted-foreground">km</div>
+            </div>
+          </motion.div>
+        )}
+
+        {/* ── Background Permission Guide ────────────────────────────── */}
         <AnimatePresence>
           {flow === 'show_background_guide' && (
             <motion.div
@@ -152,7 +268,6 @@ export default function Odometer() {
                       : 'Di Android, agar GPS bisa berjalan di latar belakang, izinkan lokasi "Sepanjang Waktu" di Pengaturan Aplikasi.'}
                   </p>
 
-                  {/* Step-by-step guide */}
                   <div className="space-y-1.5 mb-4">
                     {(isNative()
                       ? [
@@ -201,7 +316,7 @@ export default function Odometer() {
           )}
         </AnimatePresence>
 
-        {/* ── Permission Denied State ───────────────────────────── */}
+        {/* ── Permission Denied ──────────────────────────────────────── */}
         <AnimatePresence>
           {flow === 'denied' && (
             <motion.div
@@ -217,9 +332,8 @@ export default function Odometer() {
                     Izin Lokasi Ditolak
                   </p>
                   <p className="text-xs text-muted-foreground leading-relaxed mb-3">
-                    Akses lokasi diblokir. Untuk mengaktifkan GPS, buka Pengaturan aplikasi
-                    dan ubah izin Lokasi menjadi "Izinkan Saat Menggunakan Aplikasi" atau
-                    "Izinkan Sepanjang Waktu".
+                    Akses lokasi diblokir. Buka Pengaturan aplikasi dan ubah izin Lokasi
+                    menjadi "Izinkan Saat Menggunakan Aplikasi" atau "Izinkan Sepanjang Waktu".
                   </p>
                   {isNative() && (
                     <button
@@ -236,7 +350,7 @@ export default function Odometer() {
           )}
         </AnimatePresence>
 
-        {/* ── Permission Status Badge ───────────────────────────── */}
+        {/* ── Permission Badge ───────────────────────────────────────── */}
         {permissionState !== 'undetermined' && flow !== 'denied' && flow !== 'show_background_guide' && (
           <div className="flex items-center gap-2 px-1">
             {permissionState === 'background' ? (
@@ -262,7 +376,7 @@ export default function Odometer() {
           </div>
         )}
 
-        {/* ── GPS Toggle Button ─────────────────────────────────── */}
+        {/* ── GPS Toggle Button ──────────────────────────────────────── */}
         <div>
           <motion.button
             whileTap={{ scale: 0.97 }}
@@ -296,20 +410,129 @@ export default function Odometer() {
 
           <p className="text-center text-xs text-muted-foreground mt-3 px-4 leading-relaxed">
             {isTracking
-              ? 'GPS sedang aktif dan merekam jarak. Jarak tersimpan otomatis tiap 30 detik.'
+              ? trackingStatus === 'moving'
+                ? `Merekam · kecepatan GPS ≥ 5 km/jam · simpan otomatis setiap pergerakan.`
+                : trackingStatus === 'stopped'
+                ? 'GPS aktif · kendaraan berhenti · odometer tidak bertambah.'
+                : 'GPS aktif · menunggu sinyal yang cukup kuat (akurasi ≤ 20 m).'
               : permissionState === 'background'
               ? 'Izin lokasi penuh aktif. GPS dapat berjalan di latar belakang.'
               : 'Aktifkan GPS untuk merekam jarak otomatis. Izin lokasi diperlukan.'}
           </p>
         </div>
 
-        {/* ── Manual Input Info ─────────────────────────────────── */}
+        {/* ── Manual Input Info ──────────────────────────────────────── */}
         {!isTracking && (
           <div className="bg-muted/40 rounded-xl p-3 flex items-center gap-2">
             <Info size={14} className="text-muted-foreground flex-shrink-0" />
             <p className="text-xs text-muted-foreground">
               GPS tidak tersedia? Ketuk angka odometer di atas untuk mengubah secara manual.
             </p>
+          </div>
+        )}
+
+        {/* ── Debug Panel ────────────────────────────────────────────── */}
+        {isTracking && (
+          <div className="rounded-2xl border border-dashed border-muted overflow-hidden">
+            <button
+              onClick={() => setDebugOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-4 py-3 text-xs text-muted-foreground hover:bg-muted/30 transition-colors"
+            >
+              <div className="flex items-center gap-2">
+                <Bug size={13} />
+                <span className="font-medium">Mode Debug GPS</span>
+              </div>
+              {debugOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+
+            <AnimatePresence>
+              {debugOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="overflow-hidden"
+                >
+                  <div className="px-4 pb-4 space-y-2">
+                    {debugInfo ? (
+                      <>
+                        {/* Status row */}
+                        <div className={cn(
+                          'flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-mono font-semibold',
+                          debugInfo.status === 'moving'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : debugInfo.status === 'stopped'
+                            ? 'bg-sky-500/15 text-sky-300'
+                            : debugInfo.status === 'jump_ignored'
+                            ? 'bg-red-500/15 text-red-400'
+                            : debugInfo.status === 'accuracy_ignored'
+                            ? 'bg-orange-500/15 text-orange-400'
+                            : 'bg-amber-500/15 text-amber-300'
+                        )}>
+                          {debugInfo.status === 'moving' && <Zap size={12} />}
+                          {debugInfo.status === 'stopped' && <ZapOff size={12} />}
+                          {debugInfo.status === 'jump_ignored' && <AlertTriangle size={12} />}
+                          {debugInfo.status === 'accuracy_ignored' && <AlertTriangle size={12} />}
+                          {debugInfo.status === 'waiting' && <Clock size={12} />}
+                          STATUS: {debugInfo.status.toUpperCase().replace('_', ' ')}
+                        </div>
+
+                        {/* Data grid */}
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { label: 'Latitude', value: debugInfo.lat.toFixed(6) + '°' },
+                            { label: 'Longitude', value: debugInfo.lng.toFixed(6) + '°' },
+                            {
+                              label: 'Akurasi',
+                              value: debugInfo.accuracy.toFixed(1) + ' m',
+                              warn: debugInfo.accuracy > 20,
+                            },
+                            {
+                              label: 'Kecepatan',
+                              value: debugInfo.speed.toFixed(1) + ' km/j',
+                              ok: debugInfo.speed >= 5,
+                              warn: debugInfo.speed > 0 && debugInfo.speed < 5,
+                            },
+                            {
+                              label: '+Jarak Tick',
+                              value: (debugInfo.distanceAdded * 1000).toFixed(1) + ' m',
+                              ok: debugInfo.distanceAdded > 0,
+                            },
+                            { label: 'Sesi', value: debugInfo.sessionDistance.toFixed(3) + ' km' },
+                            { label: 'Hari Ini', value: debugInfo.todayDistance.toFixed(3) + ' km' },
+                            { label: 'Odometer', value: debugInfo.totalOdo.toFixed(1) + ' km' },
+                          ].map(({ label, value, warn, ok }) => (
+                            <div
+                              key={label}
+                              className="bg-muted/40 rounded-lg px-3 py-2"
+                            >
+                              <div className="text-[10px] text-muted-foreground font-medium uppercase tracking-wide mb-0.5">
+                                {label}
+                              </div>
+                              <div className={cn(
+                                'font-mono text-xs font-semibold',
+                                ok ? 'text-emerald-400' : warn ? 'text-amber-400' : 'text-foreground'
+                              )}>
+                                {value}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <p className="text-[10px] text-muted-foreground/60 leading-relaxed">
+                          Filter aktif: akurasi ≤ 20 m · kecepatan ≥ 5 km/jam · loncatan GPS &lt; 180 km/jam
+                        </p>
+                      </>
+                    ) : (
+                      <div className="text-xs text-muted-foreground py-2 text-center">
+                        Menunggu data GPS pertama...
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 

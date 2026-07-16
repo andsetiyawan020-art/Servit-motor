@@ -3,43 +3,240 @@ import { Geolocation, PermissionStatus } from '@capacitor/geolocation';
 import { storage } from './storage';
 import { calculateDistance } from './utils';
 
-let watchId: string | null = null; // Capacitor returns string IDs
-let webWatchId: number | null = null; // browser returns number IDs
-let lastPosition: { lat: number; lng: number } | null = null;
-let accumulatedDistance = 0; // km
-let activeVehicleId: string | null = null;
-let saveIntervalId: ReturnType<typeof setInterval> | null = null;
-let onUpdateCallback: ((distance: number, totalOdo: number) => void) | null = null;
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 export type LocationPermissionState =
-  | 'undetermined'   // not yet asked
-  | 'denied'         // blocked
-  | 'foreground'     // "While using the app"
-  | 'background';    // "Allow all the time"
+  | 'undetermined'
+  | 'denied'
+  | 'foreground'
+  | 'background';
 
 export type PermissionRequestResult =
   | { status: 'granted_foreground' }
   | { status: 'granted_background' }
   | { status: 'denied' }
-  | { status: 'needs_settings' }; // Android 11+ — must open Settings manually
+  | { status: 'needs_settings' };
+
+export type GPSTrackingStatus =
+  | 'inactive'   // not started
+  | 'waiting'    // started but no valid fix yet
+  | 'stopped'    // fix received, speed < 5 km/h
+  | 'moving';    // fix received, speed >= 5 km/h
+
+export type GPSUpdateInfo = {
+  lat: number;
+  lng: number;
+  accuracy: number;         // metres
+  speed: number;            // km/h (effective)
+  distanceAdded: number;    // km added this tick (0 if filtered out)
+  sessionDistance: number;  // km total this session
+  todayDistance: number;    // km today (from storage)
+  totalOdo: number;         // vehicle odometer after this update
+  status: GPSTrackingStatus | 'accuracy_ignored' | 'jump_ignored';
+};
+
+// ─── Module state ─────────────────────────────────────────────────────────────
+
+let watchId: string | null = null;
+let webWatchId: number | null = null;
+
+type LastPos = { lat: number; lng: number; timestamp: number };
+let lastPosition: LastPos | null = null;
+
+let sessionDistance = 0;   // km accumulated this session (display only — NOT reset on persist)
+let activeVehicleId: string | null = null;
+let onUpdateCallback: ((info: GPSUpdateInfo) => void) | null = null;
 
 const isNative = () => Capacitor.isNativePlatform();
 
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const MAX_ACCURACY_M = 20;      // ignore positions with accuracy worse than this
+const MIN_SPEED_KMH = 5;        // minimum speed to count distance
+const MAX_SPEED_KMH = 180;      // above this → GPS jump, ignore
+
+// ─── Immediate persistence ────────────────────────────────────────────────────
+
 /**
- * Check current location permission level.
- * On web: only 'undetermined' | 'foreground' | 'denied' (no background concept).
- * On Android: can be 'background' if ACCESS_BACKGROUND_LOCATION granted.
+ * Persist a single delta (km) directly to the active vehicle's odometer
+ * and update / create today's trip record. Called on every valid movement tick.
  */
+const persistDelta = (deltaKm: number): number => {
+  if (!activeVehicleId || deltaKm <= 0) return 0;
+
+  const vehicles = storage.getVehicles();
+  const idx = vehicles.findIndex((v) => v.id === activeVehicleId);
+  if (idx === -1) return 0;
+
+  vehicles[idx].currentOdometer += deltaKm;
+  const newOdo = vehicles[idx].currentOdometer;
+
+  const today = new Date().toISOString().split('T')[0];
+  const trips = storage.getTrips();
+  const tripIdx = trips.findIndex(
+    (t) => t.vehicleId === activeVehicleId && t.date === today
+  );
+
+  if (tripIdx >= 0) {
+    trips[tripIdx].endOdometer = newOdo;
+    trips[tripIdx].distance += deltaKm;
+  } else {
+    trips.push({
+      id: crypto.randomUUID(),
+      vehicleId: activeVehicleId,
+      date: today,
+      startOdometer: newOdo - deltaKm,
+      endOdometer: newOdo,
+      distance: deltaKm,
+      startTime: new Date().toISOString(),
+    });
+  }
+
+  storage.setVehicles(vehicles);
+  storage.setTrips(trips);
+  return newOdo;
+};
+
+/** Read today's trip distance for the active vehicle from storage. */
+const getTodayDistance = (): number => {
+  if (!activeVehicleId) return 0;
+  const today = new Date().toISOString().split('T')[0];
+  const trips = storage.getTrips();
+  const trip = trips.find(
+    (t) => t.vehicleId === activeVehicleId && t.date === today
+  );
+  return trip?.distance ?? 0;
+};
+
+// ─── Core position handler ────────────────────────────────────────────────────
+
+/**
+ * Processes each new GPS fix.
+ *
+ * Filters:
+ *  1. Accuracy > MAX_ACCURACY_M  → ignore (noisy fix)
+ *  2. Calculated speed > MAX_SPEED_KMH → ignore (GPS jump)
+ *  3. Effective speed < MIN_SPEED_KMH  → stopped, no distance added
+ *
+ * If all filters pass, adds the Haversine distance to the odometer immediately.
+ */
+const handleNewPosition = (
+  lat: number,
+  lng: number,
+  accuracy: number,
+  rawSpeedMs: number | null,   // from GPS chipset, m/s; null if unavailable
+  timestamp: number            // ms epoch
+) => {
+  // ── Filter 1: accuracy ──────────────────────────────────────────────────────
+  if (accuracy > MAX_ACCURACY_M) {
+    const vehicles = storage.getVehicles();
+    const v = vehicles.find((v) => v.id === activeVehicleId);
+    onUpdateCallback?.({
+      lat,
+      lng,
+      accuracy,
+      speed: 0,
+      distanceAdded: 0,
+      sessionDistance,
+      todayDistance: getTodayDistance(),
+      totalOdo: v?.currentOdometer ?? 0,
+      status: 'accuracy_ignored',
+    });
+    return;
+  }
+
+  // First fix — just record position, emit waiting status
+  if (!lastPosition) {
+    lastPosition = { lat, lng, timestamp };
+    const vehicles = storage.getVehicles();
+    const v = vehicles.find((v) => v.id === activeVehicleId);
+    onUpdateCallback?.({
+      lat,
+      lng,
+      accuracy,
+      speed: 0,
+      distanceAdded: 0,
+      sessionDistance,
+      todayDistance: getTodayDistance(),
+      totalOdo: v?.currentOdometer ?? 0,
+      status: 'waiting',
+    });
+    return;
+  }
+
+  // ── Speed calculation ────────────────────────────────────────────────────────
+  const distKm = calculateDistance(lastPosition.lat, lastPosition.lng, lat, lng);
+  const timeDeltaH = (timestamp - lastPosition.timestamp) / 3_600_000; // hours
+  const calculatedSpeedKmh = timeDeltaH > 0 ? distKm / timeDeltaH : 0;
+
+  // GPS-provided speed (m/s → km/h), fallback to calculated
+  const gpsSpeedKmh = rawSpeedMs !== null && rawSpeedMs >= 0 ? rawSpeedMs * 3.6 : null;
+  const effectiveSpeed = gpsSpeedKmh ?? calculatedSpeedKmh;
+
+  // ── Filter 2: GPS jump ───────────────────────────────────────────────────────
+  if (calculatedSpeedKmh > MAX_SPEED_KMH) {
+    const vehicles = storage.getVehicles();
+    const v = vehicles.find((v) => v.id === activeVehicleId);
+    onUpdateCallback?.({
+      lat,
+      lng,
+      accuracy,
+      speed: calculatedSpeedKmh,
+      distanceAdded: 0,
+      sessionDistance,
+      todayDistance: getTodayDistance(),
+      totalOdo: v?.currentOdometer ?? 0,
+      status: 'jump_ignored',
+    });
+    // Do NOT update lastPosition — keep the last good fix
+    return;
+  }
+
+  // Accept this position as the new last position
+  lastPosition = { lat, lng, timestamp };
+
+  // ── Filter 3: minimum speed ──────────────────────────────────────────────────
+  if (effectiveSpeed < MIN_SPEED_KMH) {
+    const vehicles = storage.getVehicles();
+    const v = vehicles.find((v) => v.id === activeVehicleId);
+    onUpdateCallback?.({
+      lat,
+      lng,
+      accuracy,
+      speed: effectiveSpeed,
+      distanceAdded: 0,
+      sessionDistance,
+      todayDistance: getTodayDistance(),
+      totalOdo: v?.currentOdometer ?? 0,
+      status: 'stopped',
+    });
+    return;
+  }
+
+  // ── Valid movement — add distance immediately ─────────────────────────────────
+  sessionDistance += distKm;
+  const newOdo = persistDelta(distKm);
+
+  onUpdateCallback?.({
+    lat,
+    lng,
+    accuracy,
+    speed: effectiveSpeed,
+    distanceAdded: distKm,
+    sessionDistance,
+    todayDistance: getTodayDistance(),
+    totalOdo: newOdo,
+    status: 'moving',
+  });
+};
+
+// ─── Permission helpers ────────────────────────────────────────────────────────
+
 export async function checkLocationPermission(): Promise<LocationPermissionState> {
   if (isNative()) {
     try {
       const status: PermissionStatus = await Geolocation.checkPermissions();
       if (status.location === 'denied') return 'denied';
-      // Capacitor 5+ exposes 'granted' for foreground and a separate check for background
-      // We detect background by querying the Android-level coarseLocation + location
-      // If location === 'granted' on Android, it means at minimum "while using app".
-      // We can't distinguish background vs foreground from Capacitor API alone on all versions,
-      // so we store whether user has confirmed background in localStorage.
       if (status.location === 'granted') {
         const hasBackground = localStorage.getItem('gps_background_permission') === 'true';
         return hasBackground ? 'background' : 'foreground';
@@ -49,7 +246,6 @@ export async function checkLocationPermission(): Promise<LocationPermissionState
       return 'undetermined';
     }
   } else {
-    // Web — use Permissions API
     if (!navigator.permissions) {
       return navigator.geolocation ? 'undetermined' : 'denied';
     }
@@ -64,33 +260,18 @@ export async function checkLocationPermission(): Promise<LocationPermissionState
   }
 }
 
-/**
- * Request location permission.
- * On Android: first requests foreground, then prompts user to enable background in Settings.
- * On web: triggers browser dialog.
- */
 export async function requestLocationPermission(): Promise<PermissionRequestResult> {
   if (isNative()) {
     try {
       const status = await Geolocation.requestPermissions({ permissions: ['location'] });
-
-      if (status.location === 'denied') {
-        return { status: 'denied' };
-      }
-
-      if (status.location === 'granted') {
-        // Foreground granted — background requires user to go to Settings on Android 11+
-        // We signal the caller to show the "open settings" guidance UI
-        return { status: 'needs_settings' };
-      }
-
+      if (status.location === 'denied') return { status: 'denied' };
+      if (status.location === 'granted') return { status: 'needs_settings' };
       return { status: 'denied' };
     } catch (e) {
       console.error('Permission request error:', e);
       return { status: 'denied' };
     }
   } else {
-    // Web — trigger the browser's native geolocation prompt
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
         () => resolve({ status: 'granted_foreground' }),
@@ -107,15 +288,8 @@ export async function requestLocationPermission(): Promise<PermissionRequestResu
   }
 }
 
-/**
- * Open app settings so the user can change location to "Allow all the time".
- * Only works on native (Android/iOS).
- */
 export async function openAppSettings(): Promise<void> {
   if (isNative()) {
-    // On Android/iOS with Capacitor, opening app-settings: navigates to
-    // the system Settings page for this app, where users can change location
-    // permission to "Allow all the time".
     try {
       window.open('app-settings:', '_system');
     } catch {
@@ -124,75 +298,23 @@ export async function openAppSettings(): Promise<void> {
   }
 }
 
-/**
- * Mark background permission as confirmed (called after user comes back from Settings).
- */
 export function markBackgroundPermissionGranted() {
   localStorage.setItem('gps_background_permission', 'true');
 }
 
-// ─── Tracking ────────────────────────────────────────────────────────────────
-
-const persistDistance = () => {
-  if (!activeVehicleId || accumulatedDistance <= 0) return;
-
-  const vehicles = storage.getVehicles();
-  const idx = vehicles.findIndex((v) => v.id === activeVehicleId);
-  if (idx === -1) return;
-
-  const v = vehicles[idx];
-  v.currentOdometer += accumulatedDistance;
-
-  const today = new Date().toISOString().split('T')[0];
-  const trips = storage.getTrips();
-  const tripIdx = trips.findIndex(
-    (t) => t.vehicleId === activeVehicleId && t.date === today
-  );
-
-  if (tripIdx >= 0) {
-    trips[tripIdx].endOdometer = v.currentOdometer;
-    trips[tripIdx].distance += accumulatedDistance;
-  } else {
-    trips.push({
-      id: crypto.randomUUID(),
-      vehicleId: activeVehicleId,
-      date: today,
-      startOdometer: v.currentOdometer - accumulatedDistance,
-      endOdometer: v.currentOdometer,
-      distance: accumulatedDistance,
-      startTime: new Date().toISOString(),
-    });
-  }
-
-  storage.setVehicles(vehicles);
-  storage.setTrips(trips);
-  accumulatedDistance = 0;
-};
-
-const handleNewPosition = (lat: number, lng: number, accuracy: number) => {
-  if (lastPosition) {
-    const dist = calculateDistance(lastPosition.lat, lastPosition.lng, lat, lng);
-    if (accuracy < 50 && dist > 0.01 && dist < 1.0) {
-      accumulatedDistance += dist;
-      if (onUpdateCallback) {
-        const vehicles = storage.getVehicles();
-        const v = vehicles.find((v) => v.id === activeVehicleId);
-        if (v) onUpdateCallback(dist, v.currentOdometer + accumulatedDistance);
-      }
-    }
-  }
-  lastPosition = { lat, lng };
-};
+// ─── Tracking API ─────────────────────────────────────────────────────────────
 
 export const gps = {
   startTracking: async (
     vehicleId: string,
-    onUpdate?: (distance: number, totalOdo: number) => void
+    onUpdate?: (info: GPSUpdateInfo) => void
   ): Promise<boolean> => {
-    if (watchId !== null || webWatchId !== null) return true; // already tracking
+    if (watchId !== null || webWatchId !== null) return true;
 
     activeVehicleId = vehicleId;
     onUpdateCallback = onUpdate || null;
+    sessionDistance = 0;
+    lastPosition = null;
 
     if (isNative()) {
       try {
@@ -203,7 +325,9 @@ export const gps = {
             handleNewPosition(
               pos.coords.latitude,
               pos.coords.longitude,
-              pos.coords.accuracy
+              pos.coords.accuracy,
+              pos.coords.speed,
+              pos.timestamp
             );
           }
         );
@@ -218,14 +342,15 @@ export const gps = {
           handleNewPosition(
             pos.coords.latitude,
             pos.coords.longitude,
-            pos.coords.accuracy
+            pos.coords.accuracy,
+            pos.coords.speed,
+            pos.timestamp
           ),
         (err) => console.error('GPS error:', err),
         { enableHighAccuracy: true, maximumAge: 0, timeout: 5000 }
       );
     }
 
-    saveIntervalId = setInterval(persistDistance, 30000);
     return true;
   },
 
@@ -241,12 +366,8 @@ export const gps = {
         webWatchId = null;
       }
     }
-    if (saveIntervalId !== null) {
-      clearInterval(saveIntervalId);
-      saveIntervalId = null;
-    }
-    persistDistance();
     lastPosition = null;
+    sessionDistance = 0;
     activeVehicleId = null;
     onUpdateCallback = null;
   },
