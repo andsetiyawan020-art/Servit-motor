@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Route, Switch, Router as WouterRouter } from 'wouter';
 import { ThemeProvider } from 'next-themes';
 
@@ -11,14 +10,7 @@ import Odometer from './pages/Odometer';
 import History from './pages/History';
 import Settings from './pages/Settings';
 import Reminders from './pages/Reminders';
-import { storage } from './lib/storage';
-
 function AppContent() {
-  // Init mock data on first load
-  useEffect(() => {
-    storage.initSeed();
-  }, []);
-
   return (
     <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
       <Switch>

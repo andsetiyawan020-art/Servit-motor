@@ -173,46 +173,4 @@ export const storage = {
     window.dispatchEvent(new Event('storage-updated'));
   },
   
-  initSeed: () => {
-    if (localStorage.getItem(KEYS.VEHICLES)) return; // already seeded
-
-    const vehicleId = crypto.randomUUID();
-    const now = new Date().toISOString();
-    
-    // Create vehicle
-    const vehicle: Vehicle = {
-      id: vehicleId,
-      name: "Motor Harian",
-      brand: "Honda",
-      type: "Beat",
-      year: 2022,
-      plateNumber: "B 1234 XYZ",
-      currentOdometer: 15432,
-      createdAt: now,
-      updatedAt: now,
-    };
-    
-    storage.setVehicles([vehicle]);
-    storage.setSettings({ ...DEFAULT_SETTINGS, activeVehicleId: vehicleId });
-
-    // Schedules
-    const defaultSchedules: ServiceSchedule[] = [
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'engine_oil', intervalKm: 3000, intervalDays: 90, lastServiceOdometer: 13500, lastServiceDate: new Date(Date.now() - 60*24*60*60*1000).toISOString(), isActive: true },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'differential_oil', intervalKm: 10000, intervalDays: 365, lastServiceOdometer: 10000, lastServiceDate: new Date(Date.now() - 150*24*60*60*1000).toISOString(), isActive: true },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'transmission_oil', intervalKm: 20000, intervalDays: 730, lastServiceOdometer: 0, lastServiceDate: new Date(Date.now() - 300*24*60*60*1000).toISOString(), isActive: true },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'oil_filter', intervalKm: 6000, intervalDays: 180, lastServiceOdometer: 10000, lastServiceDate: new Date(Date.now() - 150*24*60*60*1000).toISOString(), isActive: true },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'air_filter', intervalKm: 10000, intervalDays: 365, lastServiceOdometer: 10000, lastServiceDate: new Date(Date.now() - 150*24*60*60*1000).toISOString(), isActive: true },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'spark_plugs', intervalKm: 15000, intervalDays: 365, lastServiceOdometer: 0, lastServiceDate: new Date(Date.now() - 300*24*60*60*1000).toISOString(), isActive: true },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'brake_pads', intervalKm: 20000, intervalDays: 365, lastServiceOdometer: 12000, lastServiceDate: new Date(Date.now() - 100*24*60*60*1000).toISOString(), isActive: true },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'cvt_service', intervalKm: 8000, intervalDays: 180, lastServiceOdometer: 8000, lastServiceDate: new Date(Date.now() - 200*24*60*60*1000).toISOString(), isActive: true },
-    ];
-    
-    storage.setSchedules(defaultSchedules);
-    
-    // History
-    storage.setHistory([
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'engine_oil', odometer: 13500, date: new Date(Date.now() - 60*24*60*60*1000).toISOString(), cost: 55000, workshopName: 'AHASS Kebayoran' },
-      { id: crypto.randomUUID(), vehicleId, serviceType: 'brake_pads', odometer: 12000, date: new Date(Date.now() - 100*24*60*60*1000).toISOString(), cost: 45000, workshopName: 'Bengkel Umum' },
-    ]);
-  }
 };
