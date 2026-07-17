@@ -64,17 +64,23 @@ export function calcServiceStatus(
         )
       : 0;
 
+  // Only apply date-based checks when the schedule actually has a day interval.
+  // When intervalDays = 0, nextDate == lastServiceDate (a past date), so
+  // daysDiff would be negative and incorrectly fire 'due' even when plenty
+  // of km remain.
+  const useDays = schedule.intervalDays > 0;
+
   let status: ServiceStatus = 'ok';
-  if (odoDiff <= 0 || daysDiff <= 0) {
+  if (odoDiff <= 0 || (useDays && daysDiff <= 0)) {
     status = 'due';
   } else if (
     odoDiff <= settings.urgentThresholdKm ||
-    daysDiff <= settings.urgentThresholdDays
+    (useDays && daysDiff <= settings.urgentThresholdDays)
   ) {
     status = 'urgent';
   } else if (
     odoDiff <= settings.warningThresholdKm ||
-    daysDiff <= settings.warningThresholdDays
+    (useDays && daysDiff <= settings.warningThresholdDays)
   ) {
     status = 'warning';
   }
