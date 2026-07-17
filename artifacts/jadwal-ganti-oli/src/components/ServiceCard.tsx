@@ -51,7 +51,7 @@ export function ServiceCard({ schedule, currentOdometer, onRecordService, onEdit
                 {schedule.serviceType === 'custom' ? schedule.customName : SERVICE_LABELS[schedule.serviceType]}
               </h3>
               <p className={cn("text-xs font-medium", statusText)}>
-                {odoDiff > 0 ? `Sisa ${formatKm(odoDiff)}` : `Terlewat ${formatKm(Math.abs(odoDiff))}`} 
+                {odoDiff > 0 ? `Sisa ${formatKm(odoDiff)}` : odoDiff === 0 ? 'Servis Sekarang' : `Terlambat ${formatKm(Math.abs(odoDiff))}`} 
                 <span className="text-muted-foreground font-normal mx-1">•</span> 
                 {daysDiff > 0 ? `${daysDiff} hari` : 'Terlewat'}
               </p>

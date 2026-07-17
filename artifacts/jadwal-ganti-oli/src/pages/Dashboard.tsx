@@ -115,7 +115,7 @@ export default function Dashboard() {
                   <span className="w-2 h-2 rounded-full flex-shrink-0 bg-destructive" />
                   <span className="font-medium">{s.name}</span>
                   <span className="text-muted-foreground text-xs ml-auto">
-                    terlampaui {formatKm(Math.abs(s.remaining))}
+                    {s.remaining === 0 ? 'servis sekarang' : `terlambat ${formatKm(Math.abs(s.remaining))}`}
                   </span>
                 </div>
               ))}
@@ -201,9 +201,11 @@ export default function Dashboard() {
 
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>
-                      {s.isDue
-                        ? <span className="text-destructive font-medium">Terlampaui {formatKm(Math.abs(s.remaining))}</span>
-                        : <span>Sisa <span className="font-semibold text-foreground">{formatKm(s.remaining)}</span></span>}
+                      {s.remaining > 0
+                        ? <span>Sisa <span className="font-semibold text-foreground">{formatKm(s.remaining)}</span></span>
+                        : s.remaining === 0
+                          ? <span className="text-destructive font-medium">Servis Sekarang</span>
+                          : <span className="text-destructive font-medium">Terlambat {formatKm(Math.abs(s.remaining))}</span>}
                     </span>
                     <span>Target: {formatKm(s.target)}</span>
                   </div>

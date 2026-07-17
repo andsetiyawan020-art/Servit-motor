@@ -53,7 +53,7 @@ export default function VehicleNew() {
         customName: data.namaTarget,
         intervalKm: data.targetKm,
         intervalDays: 0,
-        lastServiceOdometer: 0,
+        lastServiceOdometer: data.kmSaatIni,
         lastServiceDate: now,
         isActive: true,
       });
@@ -103,7 +103,7 @@ export default function VehicleNew() {
               placeholder="Cth: 3000, 5000, 10000"
               className="w-full bg-background border border-input rounded-lg px-3 py-2 text-foreground font-mono text-lg focus:outline-none focus:ring-2 focus:ring-primary"
             />
-            <p className="text-xs text-muted-foreground mt-1">Batas KM sebelum servis — Sisa KM = Target KM − KM Saat Ini</p>
+            <p className="text-xs text-muted-foreground mt-1">Interval servis — KM Servis Berikutnya = KM Saat Ini + Target KM</p>
             {errors.targetKm && <p className="text-destructive text-xs mt-1">{errors.targetKm.message}</p>}
           </div>
 
