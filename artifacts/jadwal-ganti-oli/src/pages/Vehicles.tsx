@@ -18,7 +18,7 @@ export default function Vehicles() {
         <Plus size={24} />
       </Link>
     }>
-      <div className="p-4 space-y-4">
+      <div className="p-4 flex flex-col gap-4">
         {vehicles.length === 0 ? (
           <EmptyState 
             icon={CarFront}
@@ -28,7 +28,7 @@ export default function Vehicles() {
           />
         ) : (
           vehicles.map(v => (
-            <Link key={v.id} href={`/vehicles/${v.id}`}>
+            <Link key={v.id} href={`/vehicles/${v.id}`} className="block">
               <VehicleCard 
                 vehicle={v} 
                 schedules={allSchedules}
