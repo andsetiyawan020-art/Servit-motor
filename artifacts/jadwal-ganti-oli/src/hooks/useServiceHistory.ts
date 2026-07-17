@@ -8,13 +8,15 @@ export function useServiceHistory(vehicleId?: string) {
     ? allHistory.filter(h => h.vehicleId === vehicleId)
     : allHistory;
 
-  const addHistory = (data: Omit<ServiceHistory, 'id'>) => {
+  const addHistory = (data: Omit<ServiceHistory, 'id'>, scheduleId?: string) => {
     const newEntry = { ...data, id: crypto.randomUUID() };
     storage.setHistory([...allHistory, newEntry]);
     
-    // Also update schedule
+    // Also update schedule — prefer exact schedule ID match, fall back to type match
     const schedules = storage.getSchedules();
-    const idx = schedules.findIndex(s => s.vehicleId === data.vehicleId && s.serviceType === data.serviceType);
+    const idx = scheduleId
+      ? schedules.findIndex(s => s.id === scheduleId)
+      : schedules.findIndex(s => s.vehicleId === data.vehicleId && s.serviceType === data.serviceType);
     if (idx >= 0) {
       schedules[idx].lastServiceDate = data.date;
       schedules[idx].lastServiceOdometer = data.odometer;

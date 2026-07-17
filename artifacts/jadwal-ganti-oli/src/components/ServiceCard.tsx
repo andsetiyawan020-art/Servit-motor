@@ -9,9 +9,10 @@ interface Props {
   currentOdometer: number;
   onRecordService?: () => void;
   onEdit?: () => void;
+  isRecording?: boolean;
 }
 
-export function ServiceCard({ schedule, currentOdometer, onRecordService, onEdit }: Props) {
+export function ServiceCard({ schedule, currentOdometer, onRecordService, onEdit, isRecording }: Props) {
   const nextOdo = schedule.lastServiceOdometer + schedule.intervalKm;
   const odoDiff = nextOdo - currentOdometer;
   
@@ -94,10 +95,11 @@ export function ServiceCard({ schedule, currentOdometer, onRecordService, onEdit
         {onRecordService && (
           <button 
             onClick={onRecordService}
-            className="w-full mt-4 flex items-center justify-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 py-2.5 rounded-lg text-sm font-semibold transition-transform active:scale-[0.98]"
+            disabled={isRecording}
+            className="w-full mt-4 flex items-center justify-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 py-2.5 rounded-lg text-sm font-semibold transition-transform active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <Check size={16} />
-            Catat Servis
+            {isRecording ? 'Menyimpan…' : 'Catat Servis'}
           </button>
         )}
       </div>

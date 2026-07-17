@@ -9,6 +9,7 @@ import { formatKm, formatDate, formatCurrency } from '../lib/utils';
 import { Edit, Settings, Trash2, Plus } from 'lucide-react';
 import { SERVICE_LABELS, ServiceIcon } from '../lib/constants';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useToast } from '../hooks/use-toast';
 
 export default function VehicleDetail() {
   const [match, params] = useRoute('/vehicles/:id');
@@ -16,10 +17,41 @@ export default function VehicleDetail() {
   
   const { vehicles, deleteVehicle } = useVehicles();
   const { schedules } = useServiceSchedules(id);
-  const { history } = useServiceHistory(id);
-  
+  const { history, addHistory } = useServiceHistory(id);
+  const { toast } = useToast();
+
   const [activeTab, setActiveTab] = useState<'schedules' | 'history'>('schedules');
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [recordingId, setRecordingId] = useState<string | null>(null);
+
+  const handleRecordService = (scheduleId: string, serviceType: import('../lib/storage').ServiceType, customName?: string) => {
+    if (!vehicle || recordingId) return;
+    setRecordingId(scheduleId);
+    try {
+      addHistory(
+        {
+          vehicleId: id,
+          serviceType,
+          customName,
+          odometer: vehicle.currentOdometer,
+          date: new Date().toISOString(),
+        },
+        scheduleId
+      );
+      toast({
+        title: 'Servis dicatat ✓',
+        description: `${customName ?? SERVICE_LABELS[serviceType]} — ${formatKm(vehicle.currentOdometer)}`,
+        duration: 3000,
+      });
+      // Switch to history tab so user sees the new entry
+      setActiveTab('history');
+    } catch (err) {
+      console.error('Gagal mencatat servis:', err);
+      toast({ title: 'Gagal mencatat servis', variant: 'destructive', duration: 3000 });
+    } finally {
+      setRecordingId(null);
+    }
+  };
 
   const vehicle = vehicles.find(v => v.id === id);
 
@@ -86,20 +118,23 @@ export default function VehicleDetail() {
         {/* Content */}
         <div className="p-4">
           {activeTab === 'schedules' ? (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-3">
               {activeSchedules.map(schedule => (
                 <ServiceCard 
                   key={schedule.id}
                   schedule={schedule}
                   currentOdometer={vehicle.currentOdometer}
-                  onRecordService={() => {
-                    // Navigate or open modal to record service
-                  }}
+                  onRecordService={() => handleRecordService(
+                    schedule.id,
+                    schedule.serviceType,
+                    schedule.customName
+                  )}
+                  isRecording={recordingId === schedule.id}
                 />
               ))}
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-3">
               {history.length === 0 ? (
                 <div className="text-center p-8 text-muted-foreground text-sm">
                   Belum ada riwayat servis.
