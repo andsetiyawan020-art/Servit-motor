@@ -86,8 +86,8 @@ export function useGPS(vehicleId: string | null) {
 
   // ── Start / Stop ────────────────────────────────────────────────────────────
 
-  const startTracking = useCallback(async () => {
-    if (!vehicleId) return;
+  const startTracking = useCallback(async (): Promise<{ ok: boolean; reason?: 'no_vehicle' | 'denied' | 'error' }> => {
+    if (!vehicleId) return { ok: false, reason: 'no_vehicle' };
 
     const currentPerm = await refreshPermission();
 
@@ -97,13 +97,14 @@ export function useGPS(vehicleId: string | null) {
         setIsTracking(true);
         setTrackingStatus('waiting');
         setFlow('tracking');
+        return { ok: true };
       } else {
         setFlow('error');
+        return { ok: false, reason: 'error' };
       }
-      return;
     }
 
-    if (currentPerm === 'denied') { setFlow('denied'); return; }
+    if (currentPerm === 'denied') { setFlow('denied'); return { ok: false, reason: 'denied' }; }
 
     // Undetermined — request
     setFlow('requesting');
@@ -112,7 +113,7 @@ export function useGPS(vehicleId: string | null) {
     if (result.status === 'denied') {
       setPermissionState('denied');
       setFlow('denied');
-      return;
+      return { ok: false, reason: 'denied' };
     }
 
     if (result.status === 'granted_foreground' || result.status === 'granted_background') {
@@ -122,10 +123,11 @@ export function useGPS(vehicleId: string | null) {
         setIsTracking(true);
         setTrackingStatus('waiting');
         setFlow(result.status === 'granted_foreground' ? 'show_background_guide' : 'tracking');
+        return { ok: true };
       } else {
         setFlow('error');
+        return { ok: false, reason: 'error' };
       }
-      return;
     }
 
     // needs_settings: foreground granted, show background guide
@@ -133,8 +135,11 @@ export function useGPS(vehicleId: string | null) {
       setPermissionState('foreground');
       setFlow('show_background_guide');
       const ok = await gps.startTracking(vehicleId, handleUpdate);
-      if (ok) { setIsTracking(true); setTrackingStatus('waiting'); }
+      if (ok) { setIsTracking(true); setTrackingStatus('waiting'); return { ok: true }; }
+      return { ok: false, reason: 'error' };
     }
+
+    return { ok: false, reason: 'error' };
   }, [vehicleId, refreshPermission, handleUpdate]);
 
   const stopTracking = useCallback(async () => {

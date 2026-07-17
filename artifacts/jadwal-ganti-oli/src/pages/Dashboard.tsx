@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Layout } from '../components/Layout';
 import { useVehicles } from '../hooks/useVehicles';
 import { useServiceSchedules } from '../hooks/useServiceSchedules';
 import { useTrips } from '../hooks/useTrips';
-import { Link } from 'wouter';
-import { Plus, Navigation, ChevronRight, Activity, Droplets, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Link, useLocation } from 'wouter';
+import { Plus, Navigation, ChevronRight, Activity, Droplets, AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { VehicleCard } from '../components/VehicleCard';
 import { formatKm, formatDate, cn } from '../lib/utils';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
@@ -17,11 +17,38 @@ import { SERVICE_LABELS } from '../lib/constants';
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
+  const [, navigate] = useLocation();
   const { vehicles, activeVehicle } = useVehicles();
   const { schedules: activeSchedules } = useServiceSchedules(activeVehicle?.id);
   const { schedules: allSchedules } = useServiceSchedules(); // all schedules, all vehicles
   const { trips } = useTrips(activeVehicle?.id);
-  const { isTracking, sessionDistance, toggleTracking } = useGPS(activeVehicle?.id || null);
+  const { isTracking, sessionDistance, startTracking } = useGPS(activeVehicle?.id || null);
+
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsStarting, setGpsStarting] = useState(false);
+
+  const handleQuickStart = useCallback(async () => {
+    // If already tracking, just navigate to the GPS page
+    if (isTracking) {
+      navigate('/odometer');
+      return;
+    }
+    setGpsError(null);
+    setGpsStarting(true);
+    const result = await startTracking();
+    setGpsStarting(false);
+    if (result.ok) {
+      navigate('/odometer');
+    } else {
+      setGpsError(
+        result.reason === 'denied'
+          ? 'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan perangkat.'
+          : result.reason === 'no_vehicle'
+          ? 'Pilih kendaraan terlebih dahulu sebelum memulai tracking.'
+          : 'Gagal memulai tracking GPS. Pastikan GPS aktif dan coba lagi.'
+      );
+    }
+  }, [isTracking, startTracking, navigate]);
 
   // Chart data: last 7 days
   const chartData = Array.from({ length: 7 }).map((_, i) => {
@@ -248,13 +275,27 @@ export default function Dashboard() {
 
       </div>
 
+      {/* ── GPS Error Toast ───────────────────────────────────────────── */}
+      {gpsError && (
+        <div className="fixed bottom-36 right-4 left-4 z-50 flex items-start gap-2 rounded-xl bg-destructive/90 text-white px-4 py-3 shadow-lg text-sm backdrop-blur-sm">
+          <AlertCircle size={16} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{gpsError}</span>
+          <button onClick={() => setGpsError(null)} className="shrink-0 opacity-80 hover:opacity-100">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {/* ── Floating GPS Button ──────────────────────────────────────── */}
       <button
-        onClick={toggleTracking}
+        onClick={handleQuickStart}
+        disabled={gpsStarting}
         className={cn(
           "fixed bottom-24 right-4 p-4 rounded-full shadow-lg flex items-center justify-center z-40 transition-all duration-300",
           isTracking
             ? "bg-destructive text-white animate-pulse shadow-destructive/40"
+            : gpsStarting
+            ? "bg-primary/60 text-white cursor-wait"
             : "bg-primary text-white shadow-primary/40 hover:scale-105"
         )}
       >
