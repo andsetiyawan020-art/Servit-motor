@@ -54,6 +54,16 @@ let activeVehicleId: string | null = null;
 let sessionDistance = 0;
 let onUpdateCallback: ((info: GPSUpdateInfo) => void) | null = null;
 
+/** Timer for the 10-second moving→stopped debounce. Only one ever runs. */
+let stopDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+const clearStopTimer = () => {
+  if (stopDebounceTimer !== null) {
+    clearTimeout(stopDebounceTimer);
+    stopDebounceTimer = null;
+  }
+};
+
 const isNative = () => Capacitor.isNativePlatform();
 
 // ─── Persistence helpers ──────────────────────────────────────────────────────
@@ -101,6 +111,21 @@ const getTodayDistance = (): number => {
 
 // ─── GPS update handler ───────────────────────────────────────────────────────
 
+const emitUpdate = (info: GPSUpdateInfo) => {
+  // Update notification on native (skip accuracy_ignored and the debounce-period stopped)
+  if (isNative() && info.status !== 'accuracy_ignored') {
+    BackgroundGps.updateNotification({
+      title: 'Jadwal Service sedang melacak perjalanan',
+      text: info.status === 'moving'
+        ? `${info.speed.toFixed(0)} km/jam • ${info.todayDistance.toFixed(1)} km hari ini`
+        : info.status === 'stopped'
+        ? `Berhenti • ${info.todayDistance.toFixed(1)} km hari ini`
+        : 'Menunggu sinyal GPS...',
+    }).catch(() => {/* native may not be ready */});
+  }
+  onUpdateCallback?.(info);
+};
+
 const handleBGUpdate = (update: BGGpsUpdate) => {
   sessionDistance = update.sessionDistance;
 
@@ -112,32 +137,61 @@ const handleBGUpdate = (update: BGGpsUpdate) => {
     totalOdo = v?.currentOdometer ?? 0;
   }
 
-  const info: GPSUpdateInfo = {
-    lat: update.lat,
-    lng: update.lng,
-    accuracy: update.accuracy,
-    speed: update.speed,
-    distanceAdded: update.distAdded,
-    sessionDistance: update.sessionDistance,
-    todayDistance: getTodayDistance(),
-    totalOdo,
-    status: update.status,
-  };
+  // ── Moving → stopped debounce ────────────────────────────────────────────
+  // Rule: only flip to 'stopped' after speed stays ≤ 5 km/h for 10 s.
+  // Rule: flip back to 'moving' immediately when speed > 5 km/h.
 
-  // Update notification on native
-  if (isNative() && update.status !== 'accuracy_ignored') {
-    const moving = update.status === 'moving';
-    BackgroundGps.updateNotification({
-      title: 'Jadwal Service sedang melacak perjalanan',
-      text: moving
-        ? `${update.speed.toFixed(0)} km/jam • ${getTodayDistance().toFixed(1)} km hari ini`
-        : update.status === 'stopped'
-        ? `Berhenti • ${getTodayDistance().toFixed(1)} km hari ini`
-        : 'Menunggu sinyal GPS...',
-    }).catch(() => {/* native may not be ready */});
+  if (update.status === 'moving') {
+    // Speed back above threshold — cancel any pending stop timer immediately.
+    clearStopTimer();
+
+    emitUpdate({
+      lat: update.lat, lng: update.lng, accuracy: update.accuracy,
+      speed: update.speed, distanceAdded: update.distAdded,
+      sessionDistance: update.sessionDistance,
+      todayDistance: getTodayDistance(), totalOdo,
+      status: 'moving',
+    });
+    return;
   }
 
-  onUpdateCallback?.(info);
+  if (update.status === 'stopped') {
+    if (stopDebounceTimer === null) {
+      // First stopped tick — capture snapshot for the deferred emit.
+      const snap = { lat: update.lat, lng: update.lng, accuracy: update.accuracy, speed: update.speed };
+
+      stopDebounceTimer = setTimeout(() => {
+        stopDebounceTimer = null;
+        const v = storage.getVehicles().find(v => v.id === activeVehicleId);
+        emitUpdate({
+          ...snap,
+          distanceAdded: 0,
+          sessionDistance,
+          todayDistance: getTodayDistance(),
+          totalOdo: v?.currentOdometer ?? 0,
+          status: 'stopped',
+        });
+      }, 10_000);
+    }
+    // While the timer is running, keep forwarding as 'moving' so the UI stays stable.
+    emitUpdate({
+      lat: update.lat, lng: update.lng, accuracy: update.accuracy,
+      speed: update.speed, distanceAdded: 0,
+      sessionDistance: update.sessionDistance,
+      todayDistance: getTodayDistance(), totalOdo,
+      status: 'moving',
+    });
+    return;
+  }
+
+  // All other statuses (waiting, accuracy_ignored, jump_ignored) pass through unchanged.
+  emitUpdate({
+    lat: update.lat, lng: update.lng, accuracy: update.accuracy,
+    speed: update.speed, distanceAdded: update.distAdded,
+    sessionDistance: update.sessionDistance,
+    todayDistance: getTodayDistance(), totalOdo,
+    status: update.status,
+  });
 };
 
 // ─── Permission helpers (same as before) ─────────────────────────────────────
@@ -219,6 +273,9 @@ export const gps = {
   },
 
   stopTracking: async (): Promise<void> => {
+    // Cancel any pending moving→stopped debounce so no ghost callback fires.
+    clearStopTimer();
+
     try {
       await BackgroundGps.stopTracking();
     } catch { /* ignore */ }
