@@ -12,20 +12,14 @@ import { useGPS } from '../hooks/useGPS';
 import { EmptyState } from '../components/EmptyState';
 import { subDays, format } from 'date-fns';
 import type { ServiceType } from '../lib/storage';
-
-// ─── Oil service config ───────────────────────────────────────────────────────
-
-const OIL_TYPES: { type: ServiceType; label: string; color: string; dotColor: string }[] = [
-  { type: 'engine_oil',      label: 'Oli Mesin',    color: 'text-amber-400',  dotColor: 'bg-amber-400'  },
-  { type: 'differential_oil', label: 'Oli Gardan',   color: 'text-sky-400',    dotColor: 'bg-sky-400'    },
-  { type: 'transmission_oil', label: 'Oli Transmisi', color: 'text-violet-400', dotColor: 'bg-violet-400' },
-];
+import { SERVICE_LABELS } from '../lib/constants';
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
   const { vehicles, activeVehicle } = useVehicles();
-  const { schedules } = useServiceSchedules(activeVehicle?.id);
+  const { schedules: activeSchedules } = useServiceSchedules(activeVehicle?.id);
+  const { schedules: allSchedules } = useServiceSchedules(); // all schedules, all vehicles
   const { trips } = useTrips(activeVehicle?.id);
   const { isTracking, sessionDistance, toggleTracking } = useGPS(activeVehicle?.id || null);
 
@@ -45,11 +39,11 @@ export default function Dashboard() {
       <Layout>
         <EmptyState
           icon={Activity}
-          title="Belum Ada Kendaraan"
-          description="Tambahkan kendaraan pertama Anda untuk mulai memantau jadwal servis."
+          title="Belum Ada Target Service"
+          description="Tambahkan target service pertama Anda untuk mulai memantau jadwal servis."
           action={
             <Link href="/vehicles/new" className="bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-semibold inline-flex items-center gap-2">
-              <Plus size={18} /> Tambah Kendaraan
+              <Plus size={18} /> Tambah Target Service
             </Link>
           }
         />
@@ -57,76 +51,69 @@ export default function Dashboard() {
     );
   }
 
-  // ── Oil service summary ────────────────────────────────────────────────────
+  // ── Build service target list from ALL vehicles ────────────────────────────
 
-  type OilStatus = {
-    type: ServiceType;
-    label: string;
-    color: string;
-    dotColor: string;
+  type TargetStatus = {
+    id: string;
+    name: string;
     intervalKm: number;
-    lastOdo: number;
+    kmSaatIni: number;
     target: number;
     remaining: number;
     pct: number;
     isDue: boolean;
   };
 
-  const currentOdo = activeVehicle?.currentOdometer ?? 0;
-
-  const oilStatuses: OilStatus[] = OIL_TYPES.map(({ type, label, color, dotColor }) => {
-    const sched = schedules.find(s => s.serviceType === type && s.isActive);
-    const intervalKm = sched?.intervalKm ?? 0;
-    const lastOdo = sched?.lastServiceOdometer ?? 0;
-    const target = lastOdo + intervalKm;
-    const remaining = target - currentOdo;
-    const pct = intervalKm > 0
-      ? Math.min(100, Math.max(0, ((currentOdo - lastOdo) / intervalKm) * 100))
-      : 0;
-    return { type, label, color, dotColor, intervalKm, lastOdo, target, remaining, pct, isDue: remaining <= 0 };
-  }).filter(s => s.intervalKm > 0); // only show if schedule exists
-
-  const dueServices = oilStatuses.filter(s => s.isDue);
-  const urgentServices = oilStatuses.filter(s => !s.isDue && s.remaining <= 500);
-
-  // Also count other urgent schedules (non-oil)
-  const otherUrgent = schedules.filter(s => {
-    if (['engine_oil', 'differential_oil', 'transmission_oil'].includes(s.serviceType)) return false;
-    const odoDiff = (s.lastServiceOdometer + s.intervalKm) - currentOdo;
-    return s.isActive && odoDiff <= 500;
+  const targetStatuses: TargetStatus[] = vehicles.flatMap(vehicle => {
+    const vehicleSchedules = allSchedules.filter(
+      s => s.vehicleId === vehicle.id && s.isActive
+    );
+    return vehicleSchedules.map(sched => {
+      const kmSaatIni = vehicle.currentOdometer;
+      const target = sched.lastServiceOdometer + sched.intervalKm;
+      const remaining = target - kmSaatIni;
+      const pct = sched.intervalKm > 0
+        ? Math.min(100, Math.max(0, ((kmSaatIni - sched.lastServiceOdometer) / sched.intervalKm) * 100))
+        : 0;
+      const name = sched.customName || SERVICE_LABELS[sched.serviceType] || sched.serviceType;
+      return { id: sched.id, name, intervalKm: sched.intervalKm, kmSaatIni, target, remaining, pct, isDue: remaining <= 0 };
+    });
   });
+
+  const dueTargets = targetStatuses.filter(s => s.isDue);
+  const urgentTargets = targetStatuses.filter(s => !s.isDue && s.remaining <= 500);
 
   return (
     <Layout>
       <div className="p-4 space-y-5 pb-28">
 
         {/* ── Active Vehicle Card ──────────────────────────────────── */}
-        <section>
-          <div className="flex justify-between items-center mb-3">
-            <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Kendaraan Aktif</h2>
-            <Link href="/vehicles" className="text-xs text-primary font-medium hover:underline flex items-center gap-0.5">
-              Ganti <ChevronRight size={13} />
-            </Link>
-          </div>
-          {activeVehicle && (
+        {activeVehicle && (
+          <section>
+            <div className="flex justify-between items-center mb-3">
+              <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Kendaraan Aktif</h2>
+              <Link href="/vehicles" className="text-xs text-primary font-medium hover:underline flex items-center gap-0.5">
+                Ganti <ChevronRight size={13} />
+              </Link>
+            </div>
             <Link href={`/vehicles/${activeVehicle.id}`}>
-              <VehicleCard vehicle={activeVehicle} schedules={schedules} isActive />
+              <VehicleCard vehicle={activeVehicle} schedules={activeSchedules} isActive />
             </Link>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* ── "Saatnya Ganti Oli" Alert ────────────────────────────── */}
-        {dueServices.length > 0 && (
+        {/* ── "Saatnya Servis" Alert ────────────────────────────────── */}
+        {dueTargets.length > 0 && (
           <section className="bg-destructive/10 border border-destructive/30 rounded-xl p-4">
             <div className="flex items-center gap-2 mb-2">
               <AlertCircle size={18} className="text-destructive flex-shrink-0" />
-              <h3 className="font-bold text-destructive text-sm">Saatnya Ganti Oli!</h3>
+              <h3 className="font-bold text-destructive text-sm">Saatnya Servis!</h3>
             </div>
             <div className="space-y-1.5 mb-3">
-              {dueServices.map(s => (
-                <div key={s.type} className="flex items-center gap-2 text-sm text-foreground">
-                  <span className={cn('w-2 h-2 rounded-full flex-shrink-0', s.dotColor)} />
-                  <span className="font-medium">{s.label}</span>
+              {dueTargets.map(s => (
+                <div key={s.id} className="flex items-center gap-2 text-sm text-foreground">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0 bg-destructive" />
+                  <span className="font-medium">{s.name}</span>
                   <span className="text-muted-foreground text-xs ml-auto">
                     terlampaui {formatKm(Math.abs(s.remaining))}
                   </span>
@@ -134,26 +121,26 @@ export default function Dashboard() {
               ))}
             </div>
             <Link
-              href={`/vehicles/${activeVehicle?.id}/edit`}
+              href="/vehicles/new"
               className="text-xs bg-destructive text-destructive-foreground px-4 py-2 rounded-lg font-semibold inline-flex items-center gap-1.5"
             >
-              <Droplets size={13} /> Perbarui Servis
+              <Droplets size={13} /> Tambah Target Baru
             </Link>
           </section>
         )}
 
         {/* ── Upcoming warnings (≤ 500 km) ────────────────────────── */}
-        {urgentServices.length > 0 && dueServices.length === 0 && (
+        {urgentTargets.length > 0 && dueTargets.length === 0 && (
           <section className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
             <div className="flex items-center gap-2 mb-2">
               <AlertCircle size={16} className="text-amber-400 flex-shrink-0" />
               <h3 className="font-semibold text-amber-400 text-sm">Servis Segera</h3>
             </div>
             <div className="space-y-1.5">
-              {urgentServices.map(s => (
-                <div key={s.type} className="flex items-center gap-2 text-sm">
-                  <span className={cn('w-2 h-2 rounded-full flex-shrink-0', s.dotColor)} />
-                  <span className="font-medium text-foreground">{s.label}</span>
+              {urgentTargets.map(s => (
+                <div key={s.id} className="flex items-center gap-2 text-sm">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0 bg-amber-400" />
+                  <span className="font-medium text-foreground">{s.name}</span>
                   <span className="text-amber-400 text-xs ml-auto font-semibold">
                     sisa {formatKm(s.remaining)}
                   </span>
@@ -163,19 +150,19 @@ export default function Dashboard() {
           </section>
         )}
 
-        {/* ── Oil Service Status Cards ─────────────────────────────── */}
-        {oilStatuses.length > 0 && (
+        {/* ── Target Service Cards ─────────────────────────────────── */}
+        {targetStatuses.length > 0 && (
           <section>
             <div className="flex justify-between items-center mb-3">
-              <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Kondisi Oli</h2>
-              <Link href={`/vehicles/${activeVehicle?.id}/edit`} className="text-xs text-primary font-medium hover:underline flex items-center gap-0.5">
-                Edit Target <ChevronRight size={13} />
+              <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Target Service</h2>
+              <Link href="/vehicles/new" className="text-xs text-primary font-medium hover:underline flex items-center gap-0.5">
+                Tambah <ChevronRight size={13} />
               </Link>
             </div>
             <div className="space-y-2.5">
-              {oilStatuses.map(s => (
+              {targetStatuses.map(s => (
                 <div
-                  key={s.type}
+                  key={s.id}
                   className={cn(
                     'bg-card border rounded-xl p-4',
                     s.isDue ? 'border-destructive/50' : s.pct >= 75 ? 'border-amber-500/40' : 'border-border'
@@ -183,12 +170,12 @@ export default function Dashboard() {
                 >
                   <div className="flex items-center justify-between mb-2.5">
                     <div className="flex items-center gap-2">
-                      <Droplets size={15} className={s.color} />
-                      <span className="font-semibold text-sm">{s.label}</span>
+                      <Droplets size={15} className={s.isDue ? 'text-destructive' : s.pct >= 75 ? 'text-amber-400' : 'text-emerald-400'} />
+                      <span className="font-semibold text-sm">{s.name}</span>
                     </div>
                     {s.isDue ? (
                       <span className="text-[10px] bg-destructive/20 text-destructive font-bold px-2 py-0.5 rounded-full border border-destructive/40">
-                        GANTI SEKARANG
+                        SERVIS SEKARANG
                       </span>
                     ) : s.remaining <= 500 ? (
                       <span className="text-[10px] bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded-full border border-amber-500/40">
@@ -256,21 +243,6 @@ export default function Dashboard() {
             </ResponsiveContainer>
           </div>
         </section>
-
-        {/* ── Other urgent alerts ───────────────────────────────────── */}
-        {otherUrgent.length > 0 && (
-          <section className="bg-destructive/10 border border-destructive/20 rounded-xl p-4">
-            <h3 className="font-bold text-destructive flex items-center gap-2 mb-2 text-sm">
-              <Activity size={16} /> Perhatian!
-            </h3>
-            <p className="text-sm text-foreground mb-3">
-              Ada {otherUrgent.length} servis lain yang harus segera dilakukan.
-            </p>
-            <Link href={`/vehicles/${activeVehicle?.id}`} className="text-sm bg-destructive text-destructive-foreground px-4 py-2 rounded-lg font-medium inline-block">
-              Lihat Detail
-            </Link>
-          </section>
-        )}
 
       </div>
 

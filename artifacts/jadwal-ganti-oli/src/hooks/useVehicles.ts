@@ -7,26 +7,31 @@ export function useVehicles() {
   
   const activeVehicle = vehicles.find(v => v.id === settings.activeVehicleId) || vehicles[0];
 
-  const addVehicle = (data: Omit<Vehicle, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const addVehicle = (
+    data: Omit<Vehicle, 'id' | 'createdAt' | 'updatedAt'>,
+    options?: { skipDefaultSchedules?: boolean }
+  ) => {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const v = { ...data, id, createdAt: now, updatedAt: now };
     const newVehicles = [...vehicles, v];
     storage.setVehicles(newVehicles);
-    
-    // Default schedules
-    const defaultSchedules: ServiceSchedule[] = [
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'engine_oil', intervalKm: 3000, intervalDays: 90, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'differential_oil', intervalKm: 10000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'transmission_oil', intervalKm: 20000, intervalDays: 730, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'oil_filter', intervalKm: 6000, intervalDays: 180, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'air_filter', intervalKm: 10000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'spark_plugs', intervalKm: 15000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'brake_pads', intervalKm: 20000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-      { id: crypto.randomUUID(), vehicleId: id, serviceType: 'cvt_service', intervalKm: 8000, intervalDays: 180, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
-    ];
-    storage.setSchedules([...storage.getSchedules(), ...defaultSchedules]);
-    
+
+    if (!options?.skipDefaultSchedules) {
+      // Default schedules
+      const defaultSchedules: ServiceSchedule[] = [
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'engine_oil', intervalKm: 3000, intervalDays: 90, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'differential_oil', intervalKm: 10000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'transmission_oil', intervalKm: 20000, intervalDays: 730, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'oil_filter', intervalKm: 6000, intervalDays: 180, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'air_filter', intervalKm: 10000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'spark_plugs', intervalKm: 15000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'brake_pads', intervalKm: 20000, intervalDays: 365, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+        { id: crypto.randomUUID(), vehicleId: id, serviceType: 'cvt_service', intervalKm: 8000, intervalDays: 180, lastServiceOdometer: data.currentOdometer, lastServiceDate: now, isActive: true },
+      ];
+      storage.setSchedules([...storage.getSchedules(), ...defaultSchedules]);
+    }
+
     // Set as active if it's the first
     if (newVehicles.length === 1 || !settings.activeVehicleId) {
       storage.setSettings({ ...settings, activeVehicleId: id });
