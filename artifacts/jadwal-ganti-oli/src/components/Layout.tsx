@@ -4,24 +4,23 @@ import { Home, CarFront, History, Settings, Navigation, Bell, Menu } from 'lucid
 import { cn } from '../lib/utils';
 import { useVehicles } from '../hooks/useVehicles';
 import { useServiceSchedules } from '../hooks/useServiceSchedules';
-import { storage } from '../lib/storage';
+import { useSettings } from '../hooks/useSettings';
+import { calcVehicleUrgency } from '../lib/serviceStatus';
 
 export function Layout({ children, title, action }: { children: ReactNode; title?: string; action?: ReactNode }) {
   const [location] = useLocation();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const { vehicles } = useVehicles();
   const { schedules } = useServiceSchedules();
-  const settings = storage.getSettings();
-  
-  // check for urgent reminders
+  const { settings } = useSettings();
+
+  // count urgent reminders using the shared utility
   let urgentCount = 0;
   if (vehicles.length > 0) {
     for (const v of vehicles) {
       const vSchedules = schedules.filter(s => s.vehicleId === v.id && s.isActive);
-      for (const s of vSchedules) {
-        const odoDiff = (s.lastServiceOdometer + s.intervalKm) - v.currentOdometer;
-        if (odoDiff <= settings.urgentThresholdKm) urgentCount++;
-      }
+      const { urgent } = calcVehicleUrgency(vSchedules, v.currentOdometer, settings);
+      urgentCount += urgent;
     }
   }
 

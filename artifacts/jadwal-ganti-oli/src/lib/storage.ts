@@ -72,6 +72,7 @@ export interface AppSettings {
   urgentThresholdKm: number;
   warningThresholdKm: number;
   urgentThresholdDays: number;
+  warningThresholdDays: number;
   /** Android Foreground Service background GPS tracking */
   backgroundTrackingEnabled: boolean;
 }
@@ -94,6 +95,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   urgentThresholdKm: 500,
   warningThresholdKm: 1000,
   urgentThresholdDays: 7,
+  warningThresholdDays: 30,
   backgroundTrackingEnabled: true,
 };
 

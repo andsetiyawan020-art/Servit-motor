@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Layout } from '../components/Layout';
 import { useVehicles } from '../hooks/useVehicles';
 import { useServiceSchedules } from '../hooks/useServiceSchedules';
+import { useSettings } from '../hooks/useSettings';
 import { useTrips } from '../hooks/useTrips';
 import { Link, useLocation } from 'wouter';
 import { Plus, Navigation, ChevronRight, Activity, Droplets, AlertCircle, CheckCircle2, X } from 'lucide-react';
@@ -11,8 +12,8 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'rec
 import { useGPS } from '../hooks/useGPS';
 import { EmptyState } from '../components/EmptyState';
 import { subDays, format } from 'date-fns';
-import type { ServiceType } from '../lib/storage';
 import { SERVICE_LABELS } from '../lib/constants';
+import { calcServiceStatus, ServiceStatus, STATUS_COLORS } from '../lib/serviceStatus';
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -20,7 +21,8 @@ export default function Dashboard() {
   const [, navigate] = useLocation();
   const { vehicles, activeVehicle } = useVehicles();
   const { schedules: activeSchedules } = useServiceSchedules(activeVehicle?.id);
-  const { schedules: allSchedules } = useServiceSchedules(); // all schedules, all vehicles
+  const { schedules: allSchedules } = useServiceSchedules();
+  const { settings } = useSettings();
   const { trips } = useTrips(activeVehicle?.id);
   const { isTracking, sessionDistance, startTracking } = useGPS(activeVehicle?.id || null);
 
@@ -28,11 +30,7 @@ export default function Dashboard() {
   const [gpsStarting, setGpsStarting] = useState(false);
 
   const handleQuickStart = useCallback(async () => {
-    // If already tracking, just navigate to the GPS page
-    if (isTracking) {
-      navigate('/odometer');
-      return;
-    }
+    if (isTracking) { navigate('/odometer'); return; }
     setGpsError(null);
     setGpsStarting(true);
     const result = await startTracking();
@@ -78,37 +76,40 @@ export default function Dashboard() {
     );
   }
 
-  // ── Build service target list from ALL vehicles ────────────────────────────
-
-  type TargetStatus = {
+  // ── Build service target list using the shared calcServiceStatus ───────────
+  type TargetRow = {
     id: string;
     name: string;
-    intervalKm: number;
+    vehicleId: string;
     kmSaatIni: number;
-    target: number;
-    remaining: number;
-    pct: number;
-    isDue: boolean;
+    nextOdo: number;
+    odoDiff: number;
+    progress: number;
+    status: ServiceStatus;
   };
 
-  const targetStatuses: TargetStatus[] = vehicles.flatMap(vehicle => {
-    const vehicleSchedules = allSchedules.filter(
-      s => s.vehicleId === vehicle.id && s.isActive
-    );
-    return vehicleSchedules.map(sched => {
-      const kmSaatIni = vehicle.currentOdometer;
-      const target = sched.lastServiceOdometer + sched.intervalKm;
-      const remaining = target - kmSaatIni;
-      const pct = sched.intervalKm > 0
-        ? Math.min(100, Math.max(0, ((kmSaatIni - sched.lastServiceOdometer) / sched.intervalKm) * 100))
-        : 0;
-      const name = sched.customName || SERVICE_LABELS[sched.serviceType] || sched.serviceType;
-      return { id: sched.id, name, intervalKm: sched.intervalKm, kmSaatIni, target, remaining, pct, isDue: remaining <= 0 };
-    });
-  });
+  const targetStatuses: TargetRow[] = vehicles.flatMap(vehicle =>
+    allSchedules
+      .filter(s => s.vehicleId === vehicle.id && s.isActive)
+      .map(sched => {
+        const { nextOdo, odoDiff, progress, status } =
+          calcServiceStatus(sched, vehicle.currentOdometer, settings);
+        const name = sched.customName || SERVICE_LABELS[sched.serviceType] || sched.serviceType;
+        return {
+          id: sched.id,
+          name,
+          vehicleId: vehicle.id,
+          kmSaatIni: vehicle.currentOdometer,
+          nextOdo,
+          odoDiff,
+          progress,
+          status,
+        };
+      })
+  );
 
-  const dueTargets = targetStatuses.filter(s => s.isDue);
-  const urgentTargets = targetStatuses.filter(s => !s.isDue && s.remaining <= 500);
+  const dueTargets    = targetStatuses.filter(s => s.status === 'due');
+  const urgentTargets = targetStatuses.filter(s => s.status === 'urgent');
 
   return (
     <Layout>
@@ -123,7 +124,7 @@ export default function Dashboard() {
                 Ganti <ChevronRight size={13} />
               </Link>
             </div>
-            <Link href={`/vehicles/${activeVehicle.id}`}>
+            <Link href={`/vehicles/${activeVehicle.id}`} className="block">
               <VehicleCard vehicle={activeVehicle} schedules={activeSchedules} isActive />
             </Link>
           </section>
@@ -142,7 +143,7 @@ export default function Dashboard() {
                   <span className="w-2 h-2 rounded-full flex-shrink-0 bg-destructive" />
                   <span className="font-medium">{s.name}</span>
                   <span className="text-muted-foreground text-xs ml-auto">
-                    {s.remaining === 0 ? 'servis sekarang' : `terlambat ${formatKm(Math.abs(s.remaining))}`}
+                    {s.odoDiff === 0 ? 'servis sekarang' : `terlambat ${formatKm(Math.abs(s.odoDiff))}`}
                   </span>
                 </div>
               ))}
@@ -156,7 +157,7 @@ export default function Dashboard() {
           </section>
         )}
 
-        {/* ── Upcoming warnings (≤ 500 km) ────────────────────────── */}
+        {/* ── Upcoming warnings (urgent, not yet due) ───────────────── */}
         {urgentTargets.length > 0 && dueTargets.length === 0 && (
           <section className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
             <div className="flex items-center gap-2 mb-2">
@@ -169,7 +170,7 @@ export default function Dashboard() {
                   <span className="w-2 h-2 rounded-full flex-shrink-0 bg-amber-400" />
                   <span className="font-medium text-foreground">{s.name}</span>
                   <span className="text-amber-400 text-xs ml-auto font-semibold">
-                    sisa {formatKm(s.remaining)}
+                    sisa {formatKm(s.odoDiff)}
                   </span>
                 </div>
               ))}
@@ -187,57 +188,77 @@ export default function Dashboard() {
               </Link>
             </div>
             <div className="space-y-2.5">
-              {targetStatuses.map(s => (
-                <div
-                  key={s.id}
-                  className={cn(
-                    'bg-card border rounded-xl p-4',
-                    s.isDue ? 'border-destructive/50' : s.pct >= 75 ? 'border-amber-500/40' : 'border-border'
-                  )}
-                >
-                  <div className="flex items-center justify-between mb-2.5">
-                    <div className="flex items-center gap-2">
-                      <Droplets size={15} className={s.isDue ? 'text-destructive' : s.pct >= 75 ? 'text-amber-400' : 'text-emerald-400'} />
-                      <span className="font-semibold text-sm">{s.name}</span>
-                    </div>
-                    {s.isDue ? (
-                      <span className="text-[10px] bg-destructive/20 text-destructive font-bold px-2 py-0.5 rounded-full border border-destructive/40">
-                        SERVIS SEKARANG
-                      </span>
-                    ) : s.remaining <= 500 ? (
-                      <span className="text-[10px] bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded-full border border-amber-500/40">
-                        SEGERA
-                      </span>
-                    ) : (
-                      <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-medium px-2 py-0.5 rounded-full border border-emerald-500/30">
-                        OK
-                      </span>
-                    )}
-                  </div>
+              {targetStatuses.map(s => {
+                const colors = STATUS_COLORS[s.status];
+                return (
+                  <div
+                    key={s.id}
+                    className={cn('bg-card border rounded-xl p-4', colors.border)}
+                  >
+                    <div className="flex items-center justify-between mb-2.5">
+                      <div className="flex items-center gap-2">
+                        <Droplets
+                          size={15}
+                          className={
+                            s.status === 'due' || s.status === 'urgent'
+                              ? 'text-destructive'
+                              : s.status === 'warning'
+                              ? 'text-amber-400'
+                              : 'text-emerald-400'
+                          }
+                        />
+                        <span className="font-semibold text-sm">{s.name}</span>
+                      </div>
 
-                  {/* Progress bar */}
-                  <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-2">
-                    <div
-                      className={cn(
-                        'h-full rounded-full transition-all',
-                        s.pct >= 100 ? 'bg-destructive' : s.pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+                      {s.status === 'due' ? (
+                        <span className="text-[10px] bg-destructive/20 text-destructive font-bold px-2 py-0.5 rounded-full border border-destructive/40">
+                          SERVIS SEKARANG
+                        </span>
+                      ) : s.status === 'urgent' ? (
+                        <span className="text-[10px] bg-amber-500/20 text-amber-400 font-bold px-2 py-0.5 rounded-full border border-amber-500/40">
+                          SEGERA
+                        </span>
+                      ) : s.status === 'warning' ? (
+                        <span className="text-[10px] bg-amber-500/10 text-amber-400 font-medium px-2 py-0.5 rounded-full border border-amber-500/30">
+                          MENDEKATI
+                        </span>
+                      ) : (
+                        <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-medium px-2 py-0.5 rounded-full border border-emerald-500/30">
+                          OK
+                        </span>
                       )}
-                      style={{ width: `${s.pct}%` }}
-                    />
-                  </div>
+                    </div>
 
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>
-                      {s.remaining > 0
-                        ? <span>Sisa <span className="font-semibold text-foreground">{formatKm(s.remaining)}</span></span>
-                        : s.remaining === 0
-                          ? <span className="text-destructive font-medium">Servis Sekarang</span>
-                          : <span className="text-destructive font-medium">Terlambat {formatKm(Math.abs(s.remaining))}</span>}
-                    </span>
-                    <span>Target: {formatKm(s.target)}</span>
+                    {/* Progress bar */}
+                    <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-2">
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all',
+                          s.status === 'due' || s.status === 'urgent'
+                            ? 'bg-destructive'
+                            : s.status === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500'
+                        )}
+                        style={{ width: `${s.progress}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>
+                        {s.odoDiff > 0 ? (
+                          <span>Sisa <span className="font-semibold text-foreground">{formatKm(s.odoDiff)}</span></span>
+                        ) : s.odoDiff === 0 ? (
+                          <span className="text-destructive font-medium">Servis Sekarang</span>
+                        ) : (
+                          <span className="text-destructive font-medium">Terlambat {formatKm(Math.abs(s.odoDiff))}</span>
+                        )}
+                      </span>
+                      <span>Target: {formatKm(s.nextOdo)}</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -291,15 +312,15 @@ export default function Dashboard() {
         onClick={handleQuickStart}
         disabled={gpsStarting}
         className={cn(
-          "fixed bottom-24 right-4 p-4 rounded-full shadow-lg flex items-center justify-center z-40 transition-all duration-300",
+          'fixed bottom-24 right-4 p-4 rounded-full shadow-lg flex items-center justify-center z-40 transition-all duration-300',
           isTracking
-            ? "bg-destructive text-white animate-pulse shadow-destructive/40"
+            ? 'bg-destructive text-white animate-pulse shadow-destructive/40'
             : gpsStarting
-            ? "bg-primary/60 text-white cursor-wait"
-            : "bg-primary text-white shadow-primary/40 hover:scale-105"
+            ? 'bg-primary/60 text-white cursor-wait'
+            : 'bg-primary text-white shadow-primary/40 hover:scale-105'
         )}
       >
-        <Navigation size={24} fill={isTracking ? "currentColor" : "none"} />
+        <Navigation size={24} fill={isTracking ? 'currentColor' : 'none'} />
       </button>
     </Layout>
   );

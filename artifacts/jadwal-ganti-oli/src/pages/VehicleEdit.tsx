@@ -10,6 +10,7 @@ import { Save, Trash2, AlertTriangle, Droplets, ChevronDown, ChevronUp, Target, 
 import * as Dialog from '@radix-ui/react-dialog';
 import { cn } from '../lib/utils';
 import type { ServiceType } from '../lib/storage';
+import { useSettings } from '../hooks/useSettings';
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
 
@@ -74,12 +75,15 @@ function OilSection({
   register, errors, watch, currentOdo,
 }: OilSectionProps) {
   const [open, setOpen] = useState(true);
+  const { settings } = useSettings();
 
   const intervalVal = Number(watch[intervalField] ?? 0);
   const lastOdoVal = Number(watch[lastOdoField] ?? 0);
   const target = lastOdoVal + intervalVal;
   const remaining = target - currentOdo;
   const isDue = remaining <= 0;
+  const isUrgent = !isDue && remaining <= settings.urgentThresholdKm;
+  const isWarning = !isDue && !isUrgent && remaining <= settings.warningThresholdKm;
   const pct = intervalVal > 0
     ? Math.min(100, Math.max(0, ((currentOdo - lastOdoVal) / intervalVal) * 100))
     : 0;
@@ -121,7 +125,7 @@ function OilSection({
               <div
                 className={cn(
                   'h-full rounded-full transition-all',
-                  pct >= 100 ? 'bg-destructive' : pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+                  isDue || isUrgent ? 'bg-destructive' : isWarning ? 'bg-amber-500' : 'bg-emerald-500'
                 )}
                 style={{ width: `${pct}%` }}
               />

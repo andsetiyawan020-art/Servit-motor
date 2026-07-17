@@ -4,13 +4,13 @@ import { useServiceSchedules } from '../hooks/useServiceSchedules';
 import { VehicleCard } from '../components/VehicleCard';
 import { Link } from 'wouter';
 import { Plus, CarFront } from 'lucide-react';
-import { storage } from '../lib/storage';
+import { useSettings } from '../hooks/useSettings';
 import { EmptyState } from '../components/EmptyState';
 
 export default function Vehicles() {
   const { vehicles } = useVehicles();
   const allSchedules = useServiceSchedules().schedules;
-  const settings = storage.getSettings();
+  const { settings } = useSettings();
 
   return (
     <Layout title="Daftar Kendaraan" action={

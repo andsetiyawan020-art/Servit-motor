@@ -1,18 +1,12 @@
-import { useEffect, useState } from 'react';
-import { storage } from '../lib/storage';
+import { useStorage } from './useStorage';
+import { storage, AppSettings } from '../lib/storage';
 
+/** Reactive hook for AppSettings — re-renders when settings change. */
 export function useSettings() {
-  const [settings, setSettings] = useState(storage.getSettings());
+  const settings = useStorage(storage.getSettings);
 
-  useEffect(() => {
-    const handleUpdate = () => setSettings(storage.getSettings());
-    window.addEventListener('storage-updated', handleUpdate);
-    return () => window.removeEventListener('storage-updated', handleUpdate);
-  }, []);
-
-  const updateSettings = (updates: Partial<typeof settings>) => {
-    const next = { ...settings, ...updates };
-    storage.setSettings(next);
+  const updateSettings = (partial: Partial<AppSettings>) => {
+    storage.setSettings({ ...settings, ...partial });
   };
 
   return { settings, updateSettings };
