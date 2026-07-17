@@ -4,7 +4,6 @@ import {
   checkLocationPermission,
   requestLocationPermission,
   openAppSettings,
-  markBackgroundPermissionGranted,
   LocationPermissionState,
   GPSTrackingStatus,
   GPSUpdateInfo,
@@ -54,10 +53,13 @@ export function useGPS(vehicleId: string | null) {
   useEffect(() => {
     const handleVisibilityChange = async () => {
       if (document.visibilityState === 'visible') {
-        const state = await refreshPermission();
-        if (flow === 'show_background_guide' && state !== 'denied') {
-          markBackgroundPermissionGranted();
-          setFlow('idle');
+        await refreshPermission();
+        // Do NOT auto-mark background as granted here — "returned to app" alone
+        // is not proof the user chose "Allow all the time". Explicit confirmation
+        // is handled by the Settings page (bgConfirmOpen dialog).
+        if (flow === 'show_background_guide') {
+          // Tracking is already running with foreground; just exit the guide state.
+          setFlow('tracking');
         }
       }
     };

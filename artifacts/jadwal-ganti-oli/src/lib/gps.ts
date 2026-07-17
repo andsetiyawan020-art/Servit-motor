@@ -194,15 +194,22 @@ const handleBGUpdate = (update: BGGpsUpdate) => {
   });
 };
 
-// ─── Permission helpers (same as before) ─────────────────────────────────────
+// ─── Permission helpers ────────────────────────────────────────────────────────
+
+const BG_PERM_KEY = 'gps_background_permission';
+const BG_PERM_AWAITING_KEY = 'gps_background_awaiting';
 
 export async function checkLocationPermission(): Promise<LocationPermissionState> {
   if (isNative()) {
     try {
       const status: PermissionStatus = await Geolocation.checkPermissions();
-      if (status.location === 'denied') return 'denied';
+      if (status.location === 'denied') {
+        // If foreground was revoked, clear background flag too
+        localStorage.removeItem(BG_PERM_KEY);
+        return 'denied';
+      }
       if (status.location === 'granted') {
-        const hasBackground = localStorage.getItem('gps_background_permission') === 'true';
+        const hasBackground = localStorage.getItem(BG_PERM_KEY) === 'true';
         return hasBackground ? 'background' : 'foreground';
       }
       return 'undetermined';
@@ -218,12 +225,16 @@ export async function checkLocationPermission(): Promise<LocationPermissionState
   }
 }
 
+/**
+ * Request foreground location permission.
+ * Must be called before requestBackgroundLocationPermission.
+ */
 export async function requestLocationPermission(): Promise<PermissionRequestResult> {
   if (isNative()) {
     try {
       const status = await Geolocation.requestPermissions({ permissions: ['location'] });
       if (status.location === 'denied') return { status: 'denied' };
-      if (status.location === 'granted') return { status: 'needs_settings' };
+      if (status.location === 'granted') return { status: 'granted_foreground' };
       return { status: 'denied' };
     } catch { return { status: 'denied' }; }
   } else {
@@ -237,6 +248,39 @@ export async function requestLocationPermission(): Promise<PermissionRequestResu
   }
 }
 
+/**
+ * Request background location permission.
+ * On Android 11+, ACCESS_BACKGROUND_LOCATION cannot be prompted inline —
+ * the user must enable "Allow all the time" from App Settings.
+ * This function verifies foreground is granted first, then opens App Settings.
+ * Sets a flag so the UI can confirm when the user returns.
+ */
+export async function requestBackgroundLocationPermission(): Promise<PermissionRequestResult> {
+  if (!isNative()) return { status: 'denied' };
+  try {
+    const current = await Geolocation.checkPermissions();
+    // Guard: must have foreground before requesting background
+    if (current.location !== 'granted') return { status: 'denied' };
+
+    // Mark that we are waiting for the user to grant background in Settings
+    localStorage.setItem(BG_PERM_AWAITING_KEY, 'true');
+    await openAppSettings();
+    return { status: 'needs_settings' };
+  } catch {
+    return { status: 'denied' };
+  }
+}
+
+/**
+ * Returns true if the app is currently waiting for the user to confirm
+ * background location from Settings (i.e. they just came back from App Settings).
+ */
+export function consumeBackgroundPermissionAwaiting(): boolean {
+  const flag = localStorage.getItem(BG_PERM_AWAITING_KEY) === 'true';
+  if (flag) localStorage.removeItem(BG_PERM_AWAITING_KEY);
+  return flag;
+}
+
 export async function openAppSettings(): Promise<void> {
   if (isNative()) {
     try { window.open('app-settings:', '_system'); } catch { /* ignore */ }
@@ -244,7 +288,11 @@ export async function openAppSettings(): Promise<void> {
 }
 
 export function markBackgroundPermissionGranted() {
-  localStorage.setItem('gps_background_permission', 'true');
+  localStorage.setItem(BG_PERM_KEY, 'true');
+}
+
+export function clearBackgroundPermissionGranted() {
+  localStorage.removeItem(BG_PERM_KEY);
 }
 
 // ─── Tracking API ─────────────────────────────────────────────────────────────
