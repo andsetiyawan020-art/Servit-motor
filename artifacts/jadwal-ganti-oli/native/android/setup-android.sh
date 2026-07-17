@@ -150,5 +150,27 @@ if [[ -f "$BUILD_GRADLE" ]]; then
   fi
 fi
 
+
+# ── 8. Copy app icon assets ──────────────────────────────────────────────────
+ICONS_SRC="$SCRIPT_DIR/../android-res"
+RES_DIR="$ANDROID_DIR/app/src/main/res"
+
+if [[ -d "$ICONS_SRC" ]]; then
+  echo ""
+  echo "🎨 Copying icon assets to Android project..."
+  for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi \
+              mipmap-anydpi-v26 drawable-mdpi drawable-hdpi drawable-xhdpi \
+              drawable-xxhdpi drawable-xxxhdpi values; do
+    if [[ -d "$ICONS_SRC/$dir" ]]; then
+      mkdir -p "$RES_DIR/$dir"
+      cp -f "$ICONS_SRC/$dir/"* "$RES_DIR/$dir/"
+      echo "   ✅ $dir"
+    fi
+  done
+  echo "✅ Icon assets applied."
+else
+  echo "⚠️  Icon assets not found at $ICONS_SRC — skipping icon copy."
+fi
+
 echo ""
 echo "🎉 Android setup complete for $(if $IS_KOTLIN; then echo "Kotlin"; else echo "Java"; fi) project!"

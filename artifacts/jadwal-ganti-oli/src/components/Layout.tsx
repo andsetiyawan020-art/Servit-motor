@@ -99,8 +99,8 @@ export function Layout({ children, title, action }: { children: ReactNode; title
         {/* Drawer Header */}
         <div className="p-6 border-b border-border bg-muted/30">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-primary rounded-xl flex items-center justify-center p-2.5 shadow-lg shadow-primary/20">
-              <img src="/favicon.svg" alt="Logo" className="w-full h-full brightness-0 invert" />
+            <div className="w-12 h-12 rounded-xl overflow-hidden shadow-lg">
+              <img src="/icons/icon-96x96.png" alt="Logo" className="w-full h-full object-cover" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-foreground leading-tight">Jadwal Service</h2>

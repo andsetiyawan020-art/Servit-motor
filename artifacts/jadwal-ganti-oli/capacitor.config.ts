@@ -12,7 +12,7 @@ const config: CapacitorConfig = {
       // Permissions are requested at runtime
     },
     LocalNotifications: {
-      smallIcon: 'ic_stat_icon_config_sample',
+      smallIcon: 'ic_notification',
       iconColor: '#f59e0b',
       sound: 'beep.wav',
     },
